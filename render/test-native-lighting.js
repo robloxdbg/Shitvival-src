@@ -1,0 +1,12 @@
+"use strict";
+const assert=require('node:assert/strict'),{sunColor,applyColorShift,colors}=require('./tools/native-lighting-reference');
+assert.deepEqual(sunColor(9.5),[.75,.75,.75]);
+assert.deepEqual(sunColor(24),sunColor(0));
+assert.deepEqual(sunColor(6),[0,0,0]);
+assert.deepEqual(sunColor(6.125),[Math.fround(.6),Math.fround(.6),0]);
+assert.deepEqual(applyColorShift([1,.5,.25],[0,0,0],[0,0,0],0),[1,.5,.25]);
+assert.deepEqual(applyColorShift([1,.5,.25],[0,0,0],[0,0,0],1),[0,0,0]);
+const c=colors({ambient:[0,0,0],outdoorAmbient:[255,255,255],top:[0,0,0],bottom:[0,0,0],sun:[1,1,1]});
+assert.deepEqual(c.ambient,[0,0,0]);assert.deepEqual(c.skyambient,[1,1,1]);
+assert.deepEqual(c.lamp0,Array(3).fill(Math.fround(.9)));assert.deepEqual(c.lamp1,Array(3).fill(Math.fround(.36)));
+console.log('PASS native sunlight plateaus, sunrise boundary, day wrapping, color-shift endpoints, brightness and outdoor ambient');

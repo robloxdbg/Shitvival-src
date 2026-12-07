@@ -1,0 +1,62 @@
+# Copyright (c) 1993-2009 Microsoft Corp.
+#
+# This is a sample HOSTS file used by Microsoft TCP/IP for Windows.
+#
+# This file contains the mappings of IP addresses to host names. Each
+# entry should be kept on an individual line. The IP address should
+# be placed in the first column followed by the corresponding host name.
+# The IP address and the host name should be separated by at least one
+# space.
+#
+# Additionally, comments (such as these) may be inserted on individual
+# lines or following the machine name denoted by a '#' symbol.
+#
+# For example:
+#
+#      102.54.94.97     rhino.acme.com          # source server
+#       38.25.63.10     x.acme.com              # x client host
+
+# localhost name resolution is handled within DNS itself.
+#	127.0.0.1       localhost
+#	::1             localhost
+127.0.0.1 rbolock.tk
+127.0.0.1 www.rbolock.tk
+127.0.0.1 apis.rbolock.tk
+127.0.0.1 assetgame.rbolock.tk
+127.0.0.1 assetdelivery.rbolock.tk
+127.0.0.1 clientsettingscdn.rbolock.tk
+127.0.0.1 auth.rbolock.tk
+127.0.0.1 clientsettings.rbolock.tk
+127.0.0.1 users.rbolock.tk
+127.0.0.1 games.rbolock.tk
+127.0.0.1 ephemeralcounters.api.rbolock.tk
+127.0.0.1 ecsv2.rbolock.tk
+127.0.0.1 locale.rbolock.tk
+127.0.0.1 catalog.rbolock.tk
+127.0.0.1 avatar.rbolock.tk
+127.0.0.1 thumbnails.rbolock.tk
+127.0.0.1 friends.rbolock.tk
+127.0.0.1 accountsettings.rbolock.tk
+127.0.0.1 metrics.rbolock.tk
+127.0.0.1 contacts.rbolock.tk
+127.0.0.1 presence.rbolock.tk
+127.0.0.1 realtime-signalr.rbolock.tk
+127.0.0.1 premiumfeatures.rbolock.tk
+127.0.0.1 economy.rbolock.tk
+127.0.0.1 api.rbolock.tk
+127.0.0.1 gamejoin.rbolock.tk
+127.0.0.1 crl.rbolock.tk
+127.0.0.1 ocsp.rbolock.tk
+127.0.0.1 develop.rbolock.tk
+127.0.0.1 shared.rbolock.tk
+127.0.0.1 studio.rbolock.tk
+127.0.0.1 studio-login.rbolock.tk
+127.0.0.1 studio-open-place.rbolock.tk
+127.0.0.1 oauth.rbolock.tk
+127.0.0.1 headshots.rbolock.tk
+127.0.0.1 usermoderation.rbolock.tk
+127.0.0.1 gamepersistence.rbolock.tk
+127.0.0.1 develop.rbolock.tk
+127.0.0.1 csm.rbolock.tk
+127.0.0.1 badges.rbolock.tk
+127.0.0.1 groups.rbolock.tk

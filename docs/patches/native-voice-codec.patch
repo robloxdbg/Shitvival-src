@@ -1,0 +1,1559 @@
+diff --git a/rcc-src/CMakeLists.txt b/rcc-src/CMakeLists.txt
+index 2766a88..2cb39a5 100644
+--- a/rcc-src/CMakeLists.txt
++++ b/rcc-src/CMakeLists.txt
+@@ -43,6 +43,10 @@ target_link_libraries(rccthing-luau-runtime PUBLIC Luau.Compiler Luau.VM)
+ add_library(rccthing-base STATIC src/Base/Settings.cpp src/Base/Log.cpp)
+ target_include_directories(rccthing-base PUBLIC include)
+ 
++# Fixed-schema voice codec has no Luau, network or platform runtime dependency.
++add_library(ryzon-native-voice STATIC src/Network/NativeVoice.cpp)
++target_include_directories(ryzon-native-voice PUBLIC include)
++
+ add_library(rccthing-script STATIC src/Script/ScriptContext.cpp)
+ target_include_directories(rccthing-script PUBLIC include)
+ target_link_libraries(rccthing-script PUBLIC rccthing-luau-runtime Luau.Compiler Luau.VM)
+@@ -79,6 +83,7 @@ add_library(rccthing-network STATIC
+     src/Network/PlaceFile.cpp
+     src/Network/PlayerGui.cpp
+     src/Network/Replication.cpp
++    src/Network/VoiceBridge.cpp
+     src/Network/GameServer.cpp
+ )
+ target_include_directories(rccthing-network PUBLIC include)
+@@ -87,7 +92,7 @@ target_include_directories(rccthing-network PRIVATE
+ # GameServer owns a script::ScriptContext, so the network library depends on the script
+ # library; leaving it out only linked by accident of the executable's library order.
+ target_link_libraries(rccthing-network PUBLIC
+-    rccthing-script rccthing-physics rccthing-runtime ryzon-coregui
++    rccthing-script rccthing-physics rccthing-runtime ryzon-coregui ryzon-native-voice
+     ws2_32 bcrypt winhttp Luau.Compiler Luau.VM
+ )
+ 
+@@ -142,6 +147,12 @@ copy_runtime_files(RyzonRccService)
+ 
+ include(CTest)
+ if(BUILD_TESTING)
++    add_executable(native-voice-regression tests/native_voice_regression.cpp)
++    target_link_libraries(native-voice-regression PRIVATE ryzon-native-voice)
++    add_test(NAME native-voice-regression COMMAND native-voice-regression)
++    # Run with: node server/voice/bridge.test.mjs <this executable>
++    add_executable(voice-bridge-driver tests/voice_bridge_driver.cpp src/Network/VoiceBridge.cpp src/Network/Http.cpp)
++    target_link_libraries(voice-bridge-driver PRIVATE ryzon-native-voice winhttp)
+     add_executable(join-regression tests/join_regression.cpp)
+     target_link_libraries(join-regression PRIVATE rccthing-network)
+     add_test(NAME join-regression COMMAND join-regression)
+diff --git a/rcc-src/include/Base/Settings.hpp b/rcc-src/include/Base/Settings.hpp
+index 5e75c22..467af6f 100644
+--- a/rcc-src/include/Base/Settings.hpp
++++ b/rcc-src/include/Base/Settings.hpp
+@@ -31,6 +31,10 @@ struct Settings {
+     // Asked (POST {"userId":..,"ticket":".."} -> {"valid":true}) before a player is let in.
+     // Empty = every ticket is believed, which is only safe on a private network.
+     std::string ticketVerifyUrl;
++    // Native proximity voice. All of these, ticketVerifyUrl and the RYZON_VOICE_CONTROL_KEY
++    // environment variable are needed; otherwise voice stays off.
++    std::string voiceControlUrl; // private relay, e.g. http://127.0.0.1:5210
++    std::string voiceStateUrl;   // website: current consent and blocks of the players
+     // "?assets=..&colors=..&scales=.." is appended: answers an R15 player's character as a model. Empty = every
+     // character is the R6 one.
+     std::string characterModelUrl;
+diff --git a/rcc-src/include/Network/GameServer.hpp b/rcc-src/include/Network/GameServer.hpp
+index 67ab784..026f6ea 100644
+--- a/rcc-src/include/Network/GameServer.hpp
++++ b/rcc-src/include/Network/GameServer.hpp
+@@ -7,6 +7,7 @@
+ #include <Network/Crypto.hpp>
+ #include <Network/PlaceFile.hpp>
+ #include <Network/Replication.hpp>
++#include <Network/VoiceBridge.hpp>
+ #include <Physics/LocalPhysics.hpp>
+ #include <Runtime/Runtime.hpp>
+ #include <Script/ScriptContext.hpp>
+@@ -113,6 +114,12 @@ private:
+     bool decryptFromClient(Client& client, const std::vector<std::uint8_t>& packet,
+                            std::vector<std::uint8_t>& plain, std::string& error);
+     std::uint32_t runtimeInstanceId(const Client& client, std::uint32_t wireId);
++    // Native proximity voice (VoiceBridge.hpp). Events are accepted only from the connection
++    // they arrived on, for a player the website said may use voice.
++    void startVoice();
++    bool handleVoiceEvent(Client& client, const replication::Bytes& payload, std::size_t& offset);
++    void leaveVoice(Client& client);
++    void updateVoice();
+     // Drops clients that said goodbye or went silent, with their runtime Player.
+     void sweepClients();
+     void dumpPacket(const char* direction, const std::uint8_t* data, std::size_t size);
+@@ -183,6 +190,9 @@ private:
+     std::unordered_map<std::string, std::uint64_t> claimedJoinTickets_;
+     std::uint32_t guestJoins_ = 0; // players whose ticket could not be read join as guests
+     script::ScriptContext scripts_;
++    std::unique_ptr<voice::Bridge> voice_;
++    std::uint64_t nextVoiceConnection_ = 0;
++    std::chrono::steady_clock::time_point voicePositionsAt_{};
+ };
+ 
+ } // namespace rccthing::network
+diff --git a/rcc-src/include/Network/Http.hpp b/rcc-src/include/Network/Http.hpp
+index 1b7f43b..b7a0530 100644
+--- a/rcc-src/include/Network/Http.hpp
++++ b/rcc-src/include/Network/Http.hpp
+@@ -17,6 +17,10 @@ std::string get(const std::string& url, std::size_t maxBytes, bool followRedirec
+ // The same with a JSON body.
+ std::string post(const std::string& url, const std::string& json, std::size_t maxBytes);
+ 
++// Any method with a JSON body and an Authorization header, for private control APIs.
++std::string send(const std::string& method, const std::string& url, const std::string& json,
++                 const std::string& authorization, std::size_t maxBytes);
++
+ // Replaces every "{id}" in the template with the id. A template without "{id}" gets the id
+ // appended (the old "http://host/v1/users/" style).
+ std::string expandId(const std::string& urlTemplate, std::uint64_t id);
+diff --git a/rcc-src/include/Network/JoinData.hpp b/rcc-src/include/Network/JoinData.hpp
+index 3270e65..396ef2f 100644
+--- a/rcc-src/include/Network/JoinData.hpp
++++ b/rcc-src/include/Network/JoinData.hpp
+@@ -17,6 +17,8 @@ struct Identity {
+     std::uint64_t userId = 0;
+     std::string name;
+     std::string displayName;
++    // Set only from the website's verified join-ticket answer.
++    bool voiceEnabled = false;
+     // Looked up together with the profile; on failure the mannequin is used.
+     avatar::Avatar avatar;
+ };
+diff --git a/rcc-src/include/Network/NativeVoice.hpp b/rcc-src/include/Network/NativeVoice.hpp
+new file mode 100644
+index 0000000..21635eb
+--- /dev/null
++++ b/rcc-src/include/Network/NativeVoice.hpp
+@@ -0,0 +1,49 @@
++#pragma once
++
++#include <Network/Http.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace rccthing::network::voice {
++
++using Bytes = std::vector<std::uint8_t>;
++inline constexpr std::uint32_t serviceId = 0xf3a00000U;
++// The existing RemoteEvent/RemoteFunction/UnreliableRemoteEvent schema uses 0..7.
++inline constexpr std::uint16_t firstEventId = 8;
++
++enum class Kind { String, BinaryUserIds, Boolean, Int32, Int64, MuteState, ControlPath, StringTuple };
++struct Argument {
++    Kind kind;
++    std::uint8_t schemaType() const;
++    const char* enumName() const;
++};
++struct Event {
++    const char* name;
++    bool clientToServer;
++    std::vector<Argument> arguments;
++};
++
++// The order is the order to append to the native VoiceChatService wire schema.
++const std::vector<Event>& events();
++const Event* event(std::uint16_t networkId);
++std::uint16_t eventId(const std::string& name);
++
++// Decode fixed-schema arguments after the native event instance/id header.
++// Failure leaves both offset and result unchanged. Binary user lists retain
++// their exact bytes as {base64:...}, rather than being converted through UTF-8.
++bool decodeClientArguments(std::uint16_t networkId, const Bytes& input,
++                           std::size_t& offset, http::Json& result);
++
++// Build a native ID_DATA/EventInvocation packet for one service event. Rejects
++// wrong directions, mismatched types/counts, unsafe JSON integers and oversized
++// strings before generating any packet. The caller binds it to the right client.
++Bytes encodeServerEvent(const std::string& name, const http::Json& arguments);
++
++// Bounded JSON encoding for the private HTTP adapter. Never log its output:
++// native arguments can include SDP or temporary TURN credentials.
++std::string json(const http::Json& value);
++
++} // namespace rccthing::network::voice
+diff --git a/rcc-src/include/Network/Replication.hpp b/rcc-src/include/Network/Replication.hpp
+index de5600f..76b2180 100644
+--- a/rcc-src/include/Network/Replication.hpp
++++ b/rcc-src/include/Network/Replication.hpp
+@@ -125,11 +125,13 @@ std::string replicationSubpacketName(std::uint8_t subtype);
+ std::string canonicalClassicClothingContentId(const std::string& value);
+ void appendAvatarProperties(Bytes& records, const PlaceNode& node,
+                             const PlaceModel& model);
+-Bytes networkSchemaDefinition(bool experimental = true);
++Bytes networkSchemaDefinition(bool experimental = true, bool nativeVoice = false);
+ // The RobloxReplicatedStorage service is always declared: the server core scripts put the
+ // remotes the client CoreScripts wait on (GetServerVersion, SendPlayerProfileSettings, ...)
+ // under it, and the client only creates services listed here.
+-Bytes globalMetadata(const PlaceModel* model, bool experimental = true);
++Bytes globalMetadata(const PlaceModel* model, bool experimental = true, bool nativeVoice = false);
++// Boolean updates on the service created by nativeVoice global metadata.
++Bytes nativeVoiceServiceProperties(const SchemaV3& schema);
+ std::vector<HierarchyNode> clientReplicatedHierarchy(const PlaceModel* model,
+     bool experimental = true);
+ Bytes replicationStream(const Bytes& item);
+diff --git a/rcc-src/include/Network/VoiceBridge.hpp b/rcc-src/include/Network/VoiceBridge.hpp
+new file mode 100644
+index 0000000..f5fd834
+--- /dev/null
++++ b/rcc-src/include/Network/VoiceBridge.hpp
+@@ -0,0 +1,96 @@
++#pragma once
++
++#include <Network/NativeVoice.hpp>
++
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstdint>
++#include <deque>
++#include <map>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <thread>
++#include <vector>
++
++namespace rccthing::network::voice {
++
++// The game loop's side of the private voice relay (server/voice/README.md). Every HTTP call
++// runs on one worker thread, in order. `connection` is an opaque id the game server makes for
++// one authenticated join and never reuses; nothing here comes from a client's own claims
++// except the event name and its typed arguments.
++class Bridge {
++public:
++    struct Config {
++        std::string controlUrl; // relay base URL, loopback
++        std::string controlKey; // bearer key; never logged, never sent to a client
++        std::string stateUrl;   // website's current consent and blocks
++    };
++    struct Position {
++        std::string connection;
++        std::optional<std::array<float, 3>> value; // none = silent
++    };
++    struct Outgoing {
++        std::string connection;
++        Bytes packet; // complete EventInvocation packet
++    };
++
++    Bridge(Config config, std::string room);
++    ~Bridge();
++    Bridge(const Bridge&) = delete;
++    Bridge& operator=(const Bridge&) = delete;
++
++    // None of these block on the network.
++    void add(const std::string& connection, std::uint64_t userId);
++    void remove(const std::string& connection);
++    void event(const std::string& connection, std::string name, http::Json arguments);
++    void positions(std::vector<Position> positions);
++    std::vector<Outgoing> drain();
++
++private:
++    struct Member {
++        std::uint64_t userId = 0;
++        bool joined = false;  // the relay has the participant
++        bool revoked = false; // consent was withdrawn; stays until the player leaves
++        std::vector<std::uint64_t> blocked;
++        std::string position = "null";
++        std::string sentPosition = "null";
++        std::chrono::steady_clock::time_point windowStart{};
++        unsigned eventsInWindow = 0;
++    };
++    struct Command {
++        enum class Type { Add, Remove, Event } type;
++        std::string connection;
++        std::uint64_t userId = 0;
++        std::string name;
++        http::Json arguments;
++    };
++
++    void run();
++    void handle(Command& command);
++    void join(const std::string& connection, Member& member);
++    void leave(const std::string& connection, Member& member);
++    void refreshState();
++    void sendPositions();
++    void collect(const std::string& response);
++    bool ensureRoom();
++    std::string call(const char* method, const std::string& path, const std::string& body);
++
++    Config config_;
++    std::string room_;
++    bool roomOpen_ = false;
++    unsigned stateFailures_ = 0;
++    std::map<std::string, Member> members_; // worker thread only
++
++    std::mutex mutex_;
++    std::condition_variable wake_;
++    std::deque<Command> commands_;
++    std::vector<Position> latestPositions_;
++    std::vector<Outgoing> outgoing_;
++    std::atomic<bool> stopping_{false};
++    std::thread worker_;
++};
++
++} // namespace rccthing::network::voice
+diff --git a/rcc-src/src/Base/Settings.cpp b/rcc-src/src/Base/Settings.cpp
+index 1fc53ba..6471a66 100644
+--- a/rcc-src/src/Base/Settings.cpp
++++ b/rcc-src/src/Base/Settings.cpp
+@@ -106,6 +106,10 @@ void applyOption(Settings& settings, std::string_view option, std::string_view v
+         settings.assetDeliveryUrl = std::string(value);
+     else if (option == "jobheartbeaturl")
+         settings.jobHeartbeatUrl = std::string(value);
++    else if (option == "voicecontrolurl")
++        settings.voiceControlUrl = std::string(value);
++    else if (option == "voicestateurl")
++        settings.voiceStateUrl = std::string(value);
+     else if (option == "ticketverifyurl")
+         settings.ticketVerifyUrl = std::string(value);
+     else if (option == "accessorymodelurl")
+@@ -247,6 +251,10 @@ Settings Settings::load(const std::filesystem::path& path)
+         settings.assetDeliveryUrl = value;
+     if (const auto value = jsonString(text, "jobHeartbeatUrl"); !value.empty())
+         settings.jobHeartbeatUrl = value;
++    if (const auto value = jsonString(text, "voiceControlUrl"); !value.empty())
++        settings.voiceControlUrl = value;
++    if (const auto value = jsonString(text, "voiceStateUrl"); !value.empty())
++        settings.voiceStateUrl = value;
+     if (const auto value = jsonString(text, "ticketVerifyUrl"); !value.empty())
+         settings.ticketVerifyUrl = value;
+     if (const auto value = jsonString(text, "accessoryModelUrl"); !value.empty())
+diff --git a/rcc-src/src/Network/GameServer.cpp b/rcc-src/src/Network/GameServer.cpp
+index 476045c..59cfc6a 100644
+--- a/rcc-src/src/Network/GameServer.cpp
++++ b/rcc-src/src/Network/GameServer.cpp
+@@ -201,6 +201,7 @@ struct GameServer::Client {
+     // The wire ids of its own character on this client start here; every respawn has new ones.
+     std::uint32_t characterBase = 0xf1000000U;
+     std::uint32_t runtimeCharacter = 0; // the runtime's character that is the one at characterBase
++    std::string voiceConnection;        // set once this join has its voice schema
+     bool dead = false;                  // it said so ("died"), or was told to die ("kill")
+     std::chrono::steady_clock::time_point diedAt{};
+     std::vector<runtime::Runtime::Value> lastMove;  // what the other clients were last told
+@@ -917,6 +918,7 @@ void GameServer::start(const base::Settings& settings)
+     boundPort_ = ntohs(bound.sin_port);
+     stopping_ = false;
+     running_ = true;
++    startVoice();
+     worker_ = std::thread(&GameServer::run, this);
+ }
+ 
+@@ -933,6 +935,7 @@ void GameServer::stop() noexcept
+         closesocket(upstreamSocket);
+     if (worker_.joinable())
+         worker_.join();
++    voice_.reset(); // closes the relay room
+     socket_ = 0;
+     upstreamSocket_ = 0;
+     clients_.clear();
+@@ -1050,6 +1053,7 @@ void GameServer::run()
+         sendRemoteEvents();
+         sendPlayerGuiBundles();
+         sendCoreGuiBundles();
++        updateVoice();
+         if (now - lastCharacters >= std::chrono::milliseconds(100)) {
+             lastCharacters = now;
+             updateCharacters();
+@@ -1412,6 +1416,7 @@ void GameServer::handlePacket(const std::uint8_t* data, std::size_t size,
+             client->rxNonceTail = crypto::baseNonceTail();
+             client->rxNonceEpoch = 0;
+             client->rxAuthenticated = client->rxAuthFailures = client->rxAuthFailuresLogged = 0;
++            leaveVoice(*client);
+             removePeer(*client); // the other clients see the old session leave
+             client->coreGuiBundleNext = 0; // a rejoin gets the CoreGui again
+             client->playerGuiBundleNext = 0;
+@@ -1913,6 +1918,7 @@ bool GameServer::acceptJoinTicket(Client& client, const Bytes& packet)
+         client.profileLookup = std::async(std::launch::async,
+             [url = settings_.userApiUrl, avatarSources, id = ticket.userId, guest,
+              verifyUrl = settings_.ticketVerifyUrl, token = ticket.token] {
++                bool voiceEnabled = false;
+                 if (!verifyUrl.empty()) {
+                     // Thrown out of the lookup, which rejects the join. An unreachable
+                     // verifier rejects too.
+@@ -1924,6 +1930,8 @@ bool GameServer::acceptJoinTicket(Client& client, const Bytes& packet)
+                     if (!valid || valid->type != http::Json::Type::Bool || !valid->boolean)
+                         throw std::runtime_error("join ticket for UserId " + std::to_string(id) +
+                                                  " was not issued by the website");
++                    const auto* voice = answer.find("voiceEnabled");
++                    voiceEnabled = voice && voice->type == http::Json::Type::Bool && voice->boolean;
+                 }
+                 join::Identity identity;
+                 identity.userId = id;
+@@ -1949,6 +1957,7 @@ bool GameServer::acceptJoinTicket(Client& client, const Bytes& packet)
+                     identity.avatar = avatar::fetchAvatar(avatarSources, id);
+                 } catch (const std::exception&) {
+                 }
++                identity.voiceEnabled = voiceEnabled; // after the profile lookup replaced identity
+                 return identity;
+             });
+         base::log::write("joins.log", "ticket from " + client.key + " for UserId " +
+@@ -2014,7 +2023,9 @@ void GameServer::sendReplication(Client& client)
+             std::cout << "queued unordered join marker bytes="
+                       << payload.size() << '\n';
+     };
+-    const auto schemaPayload = replication::networkSchemaDefinition();
++    leaveVoice(client);
++    const bool nativeVoice = voice_ && client.identity.voiceEnabled;
++    const auto schemaPayload = replication::networkSchemaDefinition(true, nativeVoice);
+     sendReliable(schemaPayload);
+     const auto parsedSchema = replication::parseSchemaV3(schemaPayload);
+     if (parsedSchema.ok)
+@@ -2022,7 +2033,14 @@ void GameServer::sendReplication(Client& client)
+     else if (settings_.diagnostic)
+         std::cerr << "locally generated schema-v3 failed self-parse: "
+                   << parsedSchema.error << '\n';
+-    sendReliable(replication::globalMetadata(place_.model.get()));
++    sendReliable(replication::globalMetadata(place_.model.get(), true, nativeVoice));
++    if (nativeVoice) {
++        if (!parsedSchema.ok) throw std::runtime_error("native voice schema did not self-parse");
++        sendReliable(replication::replicationStream(
++            replication::nativeVoiceServiceProperties(parsedSchema.schema)));
++        client.voiceConnection = "c" + std::to_string(++nextVoiceConnection_);
++        voice_->add(client.voiceConnection, client.identity.userId);
++    }
+     sendReliable(replication::replicationStream(replication::initialServerTime()));
+     std::uint32_t playersId = 14;
+     if (place_.model) for (const auto& root : place_.model->roots)
+@@ -2306,6 +2324,16 @@ void GameServer::handleRemoteEvents(Client& client, const std::vector<std::uint8
+     };
+     // [0x07][1][target id][event id] addressed to a remote this server created, with the
+     // event a client may raise on that class.
++    auto isVoiceEventHeader = [&](std::size_t at) {
++        if (client.voiceConnection.empty() || at > payload.size() || payload.size() - at < 8 ||
++            payload[at] != 0x07 || payload[at + 1] != 1)
++            return false;
++        std::size_t cursor = at + 2;
++        std::uint32_t id = 0;
++        if (!readLe32(cursor, id) || id != voice::serviceId) return false;
++        const auto* event = voice::event(static_cast<std::uint16_t>(payload[cursor] | (payload[cursor + 1] << 8)));
++        return event && event->clientToServer;
++    };
+     auto isKnownEventHeader = [&](std::size_t at) {
+         if (payload.size() - (std::min)(at, payload.size()) < 8 ||
+             payload[at] != 0x07 || payload[at + 1] != 1)
+@@ -2643,12 +2671,14 @@ void GameServer::handleRemoteEvents(Client& client, const std::vector<std::uint8
+     while (offset < payload.size()) {
+         if (payload[offset] == 0x07) {
+             const auto start = offset;
++            if (isVoiceEventHeader(offset) && handleVoiceEvent(client, payload, offset))
++                continue;
+             if (parseEvent())
+                 continue;
+             offset = start;
+         }
+         auto next = offset + 1;
+-        while (next < payload.size() && !isKnownEventHeader(next))
++        while (next < payload.size() && !isKnownEventHeader(next) && !isVoiceEventHeader(next))
+             ++next;
+         if (next >= payload.size())
+             break;
+@@ -3537,6 +3567,7 @@ void GameServer::sweepClients()
+             }
+             else if (settings_.diagnostic)
+                 std::cout << "dropped idle endpoint " << client->key << '\n';
++            leaveVoice(*client);
+             removePeer(*client);
+             if (runtime_ && client->runtimePlayerId != 0)
+                 runtime_->removePlayer(client->runtimePlayerId);
+@@ -4652,6 +4683,76 @@ void GameServer::sendPeer(Client& to, const Client& who)
+     std::cout << "sent player " << who.identity.name << " to " << to.identity.name << '\n';
+ }
+ 
++void GameServer::startVoice()
++{
++    char* value = nullptr;
++    std::size_t length = 0;
++    std::string key;
++    if (_dupenv_s(&value, &length, "RYZON_VOICE_CONTROL_KEY") == 0 && value) key = value;
++    std::free(value);
++    if (settings_.voiceControlUrl.empty() || settings_.voiceStateUrl.empty() ||
++        settings_.ticketVerifyUrl.empty() || key.size() < 32)
++        return;
++    std::random_device random;
++    std::string room = "job-";
++    for (int i = 0; i < 32; ++i) room += "0123456789abcdef"[random() % 16];
++    voice_ = std::make_unique<voice::Bridge>(
++        voice::Bridge::Config{settings_.voiceControlUrl, std::move(key), settings_.voiceStateUrl}, room);
++    std::cout << "native proximity voice enabled\n";
++}
++
++bool GameServer::handleVoiceEvent(Client& client, const replication::Bytes& payload, std::size_t& offset)
++{
++    // [0x07][1][service id, 4][event id, 2][arguments]; the caller checked the header.
++    if (!voice_ || client.voiceConnection.empty()) return false;
++    const auto id = static_cast<std::uint16_t>(payload[offset + 6] | (payload[offset + 7] << 8));
++    std::size_t cursor = offset + 8;
++    http::Json arguments;
++    if (!voice::decodeClientArguments(id, payload, cursor, arguments)) return false;
++    voice_->event(client.voiceConnection, voice::event(id)->name, std::move(arguments));
++    offset = cursor;
++    return true;
++}
++
++void GameServer::leaveVoice(Client& client)
++{
++    if (voice_ && !client.voiceConnection.empty()) voice_->remove(client.voiceConnection);
++    client.voiceConnection.clear();
++}
++
++void GameServer::updateVoice()
++{
++    if (!voice_) return;
++    for (auto& item : voice_->drain())
++        for (const auto& [key, client] : clients_) {
++            if (!client || client->voiceConnection != item.connection || client->disconnected) continue;
++            // One ordered stream: JoinedVoice must arrive before the events that follow it.
++            auto frames = protocol::reliableOrderedFragments(item.packet, client->txDatagram,
++                client->txReliable, client->txOrdering, client->txSplitId);
++            client->pendingReplicationFrameCount += frames.size();
++            for (auto& frame : frames) client->pendingReplicationFrames.push_back(std::move(frame));
++            flushReplication(*client);
++        }
++    const auto now = std::chrono::steady_clock::now();
++    if (now - voicePositionsAt_ < std::chrono::milliseconds(200)) return;
++    voicePositionsAt_ = now;
++    std::vector<voice::Bridge::Position> positions;
++    for (const auto& [key, client] : clients_) {
++        if (!client || client->voiceConnection.empty()) continue;
++        voice::Bridge::Position position{client->voiceConnection, std::nullopt};
++        // lastMove is {"move", userId, sequence, CFrame, tracks}: the character as its owner
++        // last reported it, the same positions every other player sees. Dead = silent.
++        if (!client->dead && !client->disconnected && client->lastMove.size() > 3 &&
++            client->lastMove[3].items.size() == 12) {
++            const auto& frame = client->lastMove[3].items;
++            position.value = std::array<float, 3>{static_cast<float>(frame[0].number),
++                static_cast<float>(frame[1].number), static_cast<float>(frame[2].number)};
++        }
++        positions.push_back(std::move(position));
++    }
++    voice_->positions(std::move(positions));
++}
++
+ void GameServer::removePeer(Client& gone)
+ {
+     if (gone.slot == 0) return;
+diff --git a/rcc-src/src/Network/Http.cpp b/rcc-src/src/Network/Http.cpp
+index 7a0af65..9f3b558 100644
+--- a/rcc-src/src/Network/Http.cpp
++++ b/rcc-src/src/Network/Http.cpp
+@@ -179,7 +179,8 @@ private:
+ } // namespace
+ 
+ static std::string request(const std::string& urlText, const std::string* json,
+-                           std::size_t maxBytes, bool followRedirects)
++                           std::size_t maxBytes, bool followRedirects,
++                           const char* method = nullptr, const std::string& authorization = {})
+ {
+     const auto url = widen(urlText);
+     URL_COMPONENTS parts{};
+@@ -199,7 +200,14 @@ static std::string request(const std::string& urlText, const std::string* json,
+     if (parts.dwExtraInfoLength) path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
+     HttpHandle connection{WinHttpConnect(session.handle, host.c_str(), parts.nPort, 0)};
+     if (!connection.handle) throw std::runtime_error("connect failed: " + urlText);
+-    HttpHandle request{WinHttpOpenRequest(connection.handle, json ? L"POST" : L"GET", path.c_str(), nullptr,
++    const auto verb = widen(method ? method : json ? "POST" : "GET");
++    std::wstring headers = json ? L"Content-Type: application/json\r\n" : L"";
++    if (!authorization.empty()) {
++        if (authorization.find_first_of("\r\n") != std::string::npos)
++            throw std::runtime_error("invalid authorization header");
++        headers += L"Authorization: " + widen(authorization) + L"\r\n";
++    }
++    HttpHandle request{WinHttpOpenRequest(connection.handle, verb.c_str(), path.c_str(), nullptr,
+         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+         parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)};
+     const DWORD redirectPolicy = followRedirects ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP
+@@ -207,8 +215,8 @@ static std::string request(const std::string& urlText, const std::string* json,
+     if (!request.handle || !WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY,
+                     const_cast<DWORD*>(&redirectPolicy), sizeof(redirectPolicy)) ||
+         !WinHttpSendRequest(request.handle,
+-                            json ? L"Content-Type: application/json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS,
+-                            json ? static_cast<DWORD>(-1) : 0,
++                            headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
++                            headers.empty() ? 0 : static_cast<DWORD>(-1),
+                             json ? const_cast<char*>(json->data()) : WINHTTP_NO_REQUEST_DATA,
+                             json ? static_cast<DWORD>(json->size()) : 0,
+                             json ? static_cast<DWORD>(json->size()) : 0, 0) ||
+@@ -244,6 +252,12 @@ std::string post(const std::string& url, const std::string& json, std::size_t ma
+     return request(url, &json, maxBytes, false);
+ }
+ 
++std::string send(const std::string& method, const std::string& url, const std::string& json,
++                 const std::string& authorization, std::size_t maxBytes)
++{
++    return request(url, &json, maxBytes, false, method.c_str(), authorization);
++}
++
+ std::string expandId(const std::string& urlTemplate, std::uint64_t id)
+ {
+     const auto idText = std::to_string(id);
+diff --git a/rcc-src/src/Network/NativeVoice.cpp b/rcc-src/src/Network/NativeVoice.cpp
+new file mode 100644
+index 0000000..bb6ca85
+--- /dev/null
++++ b/rcc-src/src/Network/NativeVoice.cpp
+@@ -0,0 +1,278 @@
++#include <Network/NativeVoice.hpp>
++
++#include <cmath>
++#include <limits>
++#include <stdexcept>
++#include <string_view>
++#include <utility>
++
++namespace rccthing::network::voice {
++namespace {
++constexpr std::size_t maxString = 100000;
++constexpr double maxSafeInteger = 9007199254740991.0;
++
++void varint(Bytes& out, std::uint64_t n)
++{
++    do {
++        auto byte = static_cast<std::uint8_t>(n & 0x7f);
++        n >>= 7;
++        out.push_back(static_cast<std::uint8_t>(byte | (n ? 0x80 : 0)));
++    } while (n);
++}
++bool readVarint(const Bytes& input, std::size_t& offset, std::uint64_t& result)
++{
++    result = 0;
++    for (unsigned shift = 0; shift < 64; shift += 7) {
++        if (offset >= input.size()) return false;
++        const auto byte = input[offset++];
++        if (shift == 63 && (byte & 0xfe)) return false;
++        result |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
++        if (!(byte & 0x80)) return true;
++    }
++    return false;
++}
++std::uint64_t zigzag(std::int64_t value)
++{
++    return value < 0 ? (static_cast<std::uint64_t>(-(value + 1)) << 1) | 1
++                     : static_cast<std::uint64_t>(value) << 1;
++}
++std::int64_t unzigzag(std::uint64_t value)
++{
++    return value & 1 ? -static_cast<std::int64_t>(value >> 1) - 1
++                     : static_cast<std::int64_t>(value >> 1);
++}
++bool readString(const Bytes& input, std::size_t& offset, std::string& value)
++{
++    std::uint64_t length = 0;
++    if (!readVarint(input, offset, length) || length > maxString || length > input.size() - offset)
++        return false;
++    value.assign(reinterpret_cast<const char*>(input.data() + offset), static_cast<std::size_t>(length));
++    offset += static_cast<std::size_t>(length);
++    return true;
++}
++void writeString(Bytes& out, const std::string& value)
++{
++    if (value.size() > maxString) throw std::invalid_argument("voice string limit");
++    varint(out, value.size());
++    out.insert(out.end(), value.begin(), value.end());
++}
++std::string base64(const std::string& input)
++{
++    constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    std::string out;
++    for (std::size_t i = 0; i < input.size(); i += 3) {
++        const auto a = static_cast<unsigned char>(input[i]);
++        const auto b = i + 1 < input.size() ? static_cast<unsigned char>(input[i + 1]) : 0;
++        const auto c = i + 2 < input.size() ? static_cast<unsigned char>(input[i + 2]) : 0;
++        out.push_back(alphabet[a >> 2]);
++        out.push_back(alphabet[((a & 3) << 4) | (b >> 4)]);
++        out.push_back(i + 1 < input.size() ? alphabet[((b & 15) << 2) | (c >> 6)] : '=');
++        out.push_back(i + 2 < input.size() ? alphabet[c & 63] : '=');
++    }
++    return out;
++}
++http::Json stringValue(std::string text)
++{
++    http::Json value;
++    value.type = http::Json::Type::String;
++    value.text = std::move(text);
++    return value;
++}
++bool decode(Argument argument, const Bytes& input, std::size_t& offset, http::Json& value)
++{
++    using K = Kind;
++    if (argument.kind == K::String || argument.kind == K::BinaryUserIds) {
++        std::string text;
++        if (!readString(input, offset, text)) return false;
++        if (argument.kind == K::BinaryUserIds) {
++            if (text.size() % 8 || text.size() > 8000) return false;
++            value.type = http::Json::Type::Object;
++            value.fields.emplace_back("base64", stringValue(base64(text)));
++        } else value = stringValue(std::move(text));
++        return true;
++    }
++    if (argument.kind == K::Boolean) {
++        if (offset >= input.size() || input[offset] > 1) return false;
++        value.type = http::Json::Type::Bool;
++        value.boolean = input[offset++] != 0;
++        return true;
++    }
++    std::uint64_t encoded = 0;
++    if (!readVarint(input, offset, encoded)) return false;
++    value.type = http::Json::Type::Number;
++    if (argument.kind == K::MuteState || argument.kind == K::ControlPath) {
++        if (encoded > 1) return false;
++        value.number = static_cast<double>(encoded);
++    } else if (argument.kind == K::Int32 || argument.kind == K::Int64) {
++        const auto number = unzigzag(encoded);
++        if (static_cast<long double>(number) > maxSafeInteger || static_cast<long double>(number) < -maxSafeInteger)
++            return false;
++        if (argument.kind == K::Int32 && (number < INT32_MIN || number > INT32_MAX)) return false;
++        value.number = static_cast<double>(number);
++    } else return false;
++    return true;
++}
++std::int64_t integer(const http::Json& value)
++{
++    if (value.type != http::Json::Type::Number || !std::isfinite(value.number) ||
++        std::floor(value.number) != value.number || std::abs(value.number) > maxSafeInteger)
++        throw std::invalid_argument("invalid voice integer");
++    return static_cast<std::int64_t>(value.number);
++}
++void encode(Argument argument, const http::Json& value, Bytes& out)
++{
++    using K = Kind;
++    if (argument.kind == K::String) {
++        if (value.type != http::Json::Type::String) throw std::invalid_argument("invalid voice string");
++        writeString(out, value.text);
++    } else if (argument.kind == K::Boolean) {
++        if (value.type != http::Json::Type::Bool) throw std::invalid_argument("invalid voice boolean");
++        out.push_back(value.boolean ? 1 : 0);
++    } else if (argument.kind == K::StringTuple) {
++        if (value.type != http::Json::Type::Array || value.items.size() > 16)
++            throw std::invalid_argument("invalid voice URL tuple");
++        varint(out, value.items.size());
++        for (const auto& item : value.items) {
++            if (item.type != http::Json::Type::String || item.text.size() > 2048)
++                throw std::invalid_argument("invalid voice URL");
++            out.push_back(2); // network Variant StringNoCache
++            writeString(out, item.text);
++        }
++    } else {
++        const auto number = integer(value);
++        if (argument.kind == K::MuteState || argument.kind == K::ControlPath) {
++            if (number < 0 || number > 1) throw std::invalid_argument("invalid voice enum");
++            varint(out, static_cast<std::uint64_t>(number));
++        } else if (argument.kind == K::Int32 || argument.kind == K::Int64) {
++            if (argument.kind == K::Int32 && (number < INT32_MIN || number > INT32_MAX))
++                throw std::invalid_argument("voice integer range");
++            varint(out, zigzag(number));
++        } else throw std::invalid_argument("unsupported outgoing voice type");
++    }
++}
++std::string quote(std::string_view value)
++{
++    constexpr char hex[] = "0123456789abcdef";
++    std::string out = "\"";
++    for (const unsigned char byte : value) {
++        if (byte == '"' || byte == '\\') {out.push_back('\\'); out.push_back(static_cast<char>(byte));}
++        else if (byte < 32) {out += "\\u00"; out.push_back(hex[byte >> 4]); out.push_back(hex[byte & 15]);}
++        else out.push_back(static_cast<char>(byte));
++    }
++    return out + "\"";
++}
++std::string jsonImpl(const http::Json& value, unsigned depth)
++{
++    if (depth > 8) throw std::invalid_argument("voice JSON depth");
++    switch (value.type) {
++    case http::Json::Type::Null: return "null";
++    case http::Json::Type::Bool: return value.boolean ? "true" : "false";
++    case http::Json::Type::Number: return std::to_string(integer(value));
++    case http::Json::Type::String: return quote(value.text);
++    case http::Json::Type::Array: {
++        std::string out = "[";
++        for (const auto& item : value.items) {if (out.size() > 1) out += ','; out += jsonImpl(item, depth + 1);}
++        return out + ']';
++    }
++    case http::Json::Type::Object: {
++        std::string out = "{";
++        for (const auto& [key, item] : value.fields) {if (out.size() > 1) out += ','; out += quote(key) + ':' + jsonImpl(item, depth + 1);}
++        return out + '}';
++    }
++    }
++    throw std::invalid_argument("invalid voice JSON type");
++}
++} // namespace
++
++std::uint8_t Argument::schemaType() const
++{
++    switch (kind) {
++    case Kind::String: case Kind::BinaryUserIds: return 2;
++    case Kind::Boolean: return 9;
++    case Kind::Int32: return 10;
++    case Kind::Int64: return 44;
++    case Kind::MuteState: case Kind::ControlPath: return 7;
++    case Kind::StringTuple: return 29;
++    }
++    throw std::logic_error("invalid voice argument kind");
++}
++const char* Argument::enumName() const
++{
++    return kind == Kind::MuteState ? "MuteState" : kind == Kind::ControlPath ? "VoiceControlPath" : nullptr;
++}
++const std::vector<Event>& events()
++{
++    using K = Kind;
++    static const std::vector<Event> definitions = {
++        {"VoiceChatClientVoiceCapability", true, {}},
++        {"VoiceChatClientVoiceCapabilityWithConfig", true, {{K::Int64}}},
++        {"ClientRetryJoinWithConfig", true, {{K::Int64}}},
++        {"UpdateTurnAuthInfoRequest", true, {}},
++        {"PublishingHandshakeInitiated", true, {{K::String}, {K::MuteState}, {K::String}}},
++        {"PublishingHandshakeInitiatedWithBothSdp", true, {{K::String}, {K::String}, {K::MuteState}, {K::String}, {K::Int32}}},
++        {"SubscriptionHandshakeAcked", true, {{K::Int64}, {K::String}, {K::BinaryUserIds}, {K::String}}},
++        {"PublishStateChange", true, {{K::MuteState}, {K::String}}},
++        {"SubscribeStateChange", true, {{K::MuteState}, {K::BinaryUserIds}, {K::String}}},
++        {"RelayCandidatesGathered", true, {{K::ControlPath}, {K::String}, {K::Boolean}, {K::String}, {K::String}, {K::Int32}}},
++        {"JoinedVoice", false, {{K::String}, {K::Int64}, {K::String}, {K::String}}},
++        {"ReJoinedVoice", false, {{K::String}, {K::Int64}, {K::String}, {K::String}}},
++        {"UserTurnAuth", false, {{K::String}, {K::String}, {K::String}, {K::Int32}, {K::StringTuple}}},
++        {"PublishingHandshakeAcked", false, {{K::String}, {K::String}}},
++        {"PublishingHandshakeCompleted", false, {{K::String}}},
++        {"SubscriptionHandshakeInitiated", false, {{K::String}, {K::String}, {K::Boolean}, {K::String}, {K::Int64}}},
++        {"SubscriptionHandshakeCompleted", false, {{K::String}, {K::Int64}}},
++        {"VoiceChatSubscriptionInitialBatchEmpty", false, {{K::String}}},
++        {"VoiceChatplayerMuteStatusChangedEvent", false, {{K::Int64}, {K::Boolean}, {K::String}}},
++        {"VoiceSetupFailed", false, {{K::ControlPath}, {K::String}, {K::String}}},
++    };
++    return definitions;
++}
++const Event* event(std::uint16_t id)
++{
++    return id >= firstEventId && id - firstEventId < events().size() ? &events()[id - firstEventId] : nullptr;
++}
++std::uint16_t eventId(const std::string& name)
++{
++    for (std::size_t i = 0; i < events().size(); ++i)
++        if (name == events()[i].name) return static_cast<std::uint16_t>(firstEventId + i);
++    throw std::invalid_argument("unknown voice event");
++}
++bool decodeClientArguments(std::uint16_t id, const Bytes& input, std::size_t& offset, http::Json& result)
++{
++    const auto* definition = event(id);
++    if (!definition || !definition->clientToServer || offset > input.size()) return false;
++    auto cursor = offset;
++    http::Json value;
++    value.type = http::Json::Type::Array;
++    for (const auto argument : definition->arguments) {
++        http::Json item;
++        if (!decode(argument, input, cursor, item)) return false;
++        value.items.push_back(std::move(item));
++    }
++    offset = cursor;
++    result = std::move(value);
++    return true;
++}
++Bytes encodeServerEvent(const std::string& name, const http::Json& arguments)
++{
++    const auto id = eventId(name);
++    const auto& definition = *event(id);
++    if (definition.clientToServer || arguments.type != http::Json::Type::Array ||
++        arguments.items.size() != definition.arguments.size())
++        throw std::invalid_argument("invalid outgoing voice event");
++    Bytes out{0x83, 0x07, 1};
++    for (unsigned shift = 0; shift < 32; shift += 8) out.push_back(static_cast<std::uint8_t>(serviceId >> shift));
++    out.push_back(static_cast<std::uint8_t>(id));
++    out.push_back(static_cast<std::uint8_t>(id >> 8));
++    for (std::size_t i = 0; i < definition.arguments.size(); ++i)
++        encode(definition.arguments[i], arguments.items[i], out);
++    out.push_back(0);
++    return out;
++}
++std::string json(const http::Json& value)
++{
++    auto output = jsonImpl(value, 0);
++    if (output.size() > 131072) throw std::invalid_argument("voice JSON size");
++    return output;
++}
++} // namespace rccthing::network::voice
+diff --git a/rcc-src/src/Network/Replication.cpp b/rcc-src/src/Network/Replication.cpp
+index e5c5087..ded0306 100644
+--- a/rcc-src/src/Network/Replication.cpp
++++ b/rcc-src/src/Network/Replication.cpp
+@@ -1,5 +1,6 @@
+ #include <Network/Crypto.hpp>
+ #include <Network/Replication.hpp>
++#include <Network/NativeVoice.hpp>
+ #include "../Runtime/Zstd.hpp"
+ #include <Network/Compress.hpp>
+ #include <Network/PlayerGui.hpp>
+@@ -587,11 +588,11 @@ std::uint32_t classId(const std::string& name)
+ // by name. (Inserting "ChatVersion" used to shift the ids after it, which left
+ // Accessory.AccessoryType declared as a ChatVersion and Humanoid.RigType as a
+ // HumanoidBodyPart.)
+-constexpr std::array<const char*, 15> kSchemaEnumNames = {
++constexpr std::array<const char*, 17> kSchemaEnumNames = {
+     "MeshType", "Material", "PartType", "NormalId", "SurfaceType",
+     "LightingStyle", "Technology", "TonemapperPreset", "RolloutState",
+     "ChatVersion", "AccessoryType", "HumanoidBodyPart", "HumanoidRigType",
+-    "RollOffMode", "BodyPart"};
++    "RollOffMode", "BodyPart", "MuteState", "VoiceControlPath"};
+ // Enums declared when the avatar classes are left out of the schema.
+ constexpr std::size_t kBaseSchemaEnumCount = 10;
+ 
+@@ -2619,8 +2620,10 @@ std::vector<ReplicationEvent> ReplicationState::decodeData(const Bytes& packet)
+     return events;
+ }
+ 
+-Bytes networkSchemaDefinition(bool experimental)
++Bytes networkSchemaDefinition(bool experimental, bool nativeVoice)
+ {
++    if (nativeVoice && !experimental)
++        throw std::invalid_argument("native voice requires the full wire schema");
+     std::vector<std::string> classes = {
+         "Workspace","Camera","Part","SpawnLocation","Lighting","Players","ReplicatedFirst",
+         "StarterGui","StarterPlayer","SoundService","Teams","Chat","PlayerGui","Player","Model"};
+@@ -2678,6 +2681,7 @@ Bytes networkSchemaDefinition(bool experimental)
+     classes.emplace_back("BubbleChatConfiguration");
+     classes.emplace_back("CharacterMesh");
+     classes.emplace_back("MeshPart");
++    if (nativeVoice) classes.emplace_back("VoiceChatService");
+     struct PropertyDefinition {
+         const char* name;
+         std::uint8_t type;
+@@ -2690,6 +2694,13 @@ Bytes networkSchemaDefinition(bool experimental)
+                   {"size", static_cast<std::uint8_t>(PropertyType::Vector3)}}},
+         {"SpawnLocation", {{"CFrame", static_cast<std::uint8_t>(PropertyType::CFrame)},
+                            {"size", static_cast<std::uint8_t>(PropertyType::Vector3)}}}};
++    if (nativeVoice) {
++        properties["VoiceChatService"] = {
++            {"EnableDefaultVoice", static_cast<std::uint8_t>(PropertyType::Bool)},
++            {"UseNewControlPaths", static_cast<std::uint8_t>(PropertyType::Bool)},
++            {"VoiceChatEnabledForPlaceOnRcc", static_cast<std::uint8_t>(PropertyType::Bool)},
++            {"VoiceChatEnabledForUniverseOnRcc", static_cast<std::uint8_t>(PropertyType::Bool)}};
++    }
+     if (experimental) {
+         properties["TextChatService"] = {
+             {"Name", static_cast<std::uint8_t>(PropertyType::StringNoCache)},
+@@ -2863,6 +2874,7 @@ Bytes networkSchemaDefinition(bool experimental)
+     struct EventDefinition {
+         const char* name;
+         std::vector<std::uint8_t> arguments;
++        std::vector<std::uint16_t> enumIds;
+     };
+     constexpr std::uint8_t intType = 10, stringType = 2, instanceType = 28, tupleType = 29;
+     std::map<std::string, std::vector<EventDefinition>> events;
+@@ -2873,6 +2885,16 @@ Bytes networkSchemaDefinition(bool experimental)
+                                 {"RemoteOnInvokeError", {intType, stringType}},
+                                 {"RemoteOnInvokeServer", {intType, instanceType, tupleType}},
+                                 {"RemoteOnInvokeSuccess", {intType, tupleType}}};
++    if (nativeVoice) {
++        for (const auto& event : voice::events()) {
++            EventDefinition definition{event.name, {}, {}};
++            for (const auto argument : event.arguments) {
++                definition.arguments.push_back(argument.schemaType());
++                definition.enumIds.push_back(argument.enumName() ? schemaEnumId(argument.enumName()) : 0);
++            }
++            events["VoiceChatService"].push_back(std::move(definition));
++        }
++    }
+     Bytes schema;
+     varint(schema, 3); // schema version
+     schema.insert(schema.end(), 8, 0); // EngineNetConfiguration bitset
+@@ -2880,7 +2902,7 @@ Bytes networkSchemaDefinition(bool experimental)
+     const std::vector<const char*> enumNames(
+         kSchemaEnumNames.begin(),
+         kSchemaEnumNames.begin() +
+-            (experimental ? kSchemaEnumNames.size() : kBaseSchemaEnumCount));
++            (experimental ? (nativeVoice ? kSchemaEnumNames.size() : kSchemaEnumNames.size() - 2) : kBaseSchemaEnumCount));
+     varint(schema, enumNames.size());
+     for (const auto* enumName : enumNames) {
+         varint(schema, std::strlen(enumName));
+@@ -2931,9 +2953,9 @@ Bytes networkSchemaDefinition(bool experimental)
+             varint(schema, std::strlen(event.name));
+             schema.insert(schema.end(), event.name, event.name + std::strlen(event.name));
+             varint(schema, event.arguments.size());
+-            for (const auto type : event.arguments) {
+-                schema.push_back(type);
+-                le16(schema, 0);
++            for (std::size_t argument = 0; argument < event.arguments.size(); ++argument) {
++                schema.push_back(event.arguments[argument]);
++                le16(schema, event.enumIds.empty() ? 0 : event.enumIds[argument]);
+             }
+         }
+     }
+@@ -2947,12 +2969,14 @@ Bytes networkSchemaDefinition(bool experimental)
+     return result;
+ }
+ 
+-Bytes globalMetadata(const PlaceModel* model, bool experimental)
++Bytes globalMetadata(const PlaceModel* model, bool experimental, bool nativeVoice)
+ {
++    if (nativeVoice && !experimental)
++        throw std::invalid_argument("native voice requires the full wire schema");
+     Bytes result{0x81,0,0,0,0,0,0,1,0}; std::vector<const PlaceNode*> roots;
+     if (model) for (const auto& node : model->roots)
+         if (classId(node->className) != 0xffffffffU) roots.push_back(node.get());
+-    const std::size_t extraRoots = 1;
++    const std::size_t extraRoots = nativeVoice ? 2 : 1;
+     if (roots.empty()) { result.push_back(static_cast<std::uint8_t>(5 + extraRoots)); }
+     else result.push_back(static_cast<std::uint8_t>(roots.size() + extraRoots));
+     if (roots.empty()) {
+@@ -2967,14 +2991,39 @@ Bytes globalMetadata(const PlaceModel* model, bool experimental)
+         appendClassId(result, classId(root->className), experimental);
+         result.push_back(1); result.push_back(1);
+     }
+-    // CoreGui and CorePackages are client-owned; only RobloxReplicatedStorage
+-    // belongs in the server's global service metadata.
++    // CoreGui and CorePackages are client-owned. RobloxReplicatedStorage and the
++    // explicitly enabled voice service belong in server global service metadata.
+     varint(result, 1); le32(result, robloxReplicatedStorageId);
+     appendClassId(result, classId("RobloxReplicatedStorage"), experimental);
+     result.push_back(1); result.push_back(1);
++    if (nativeVoice) {
++        varint(result, 1); le32(result, voice::serviceId);
++        appendClassId(result, 71, experimental); // VoiceChatService appended after AvatarMeshPart
++        result.push_back(1); result.push_back(1);
++    }
+     return result;
+ }
+ 
++Bytes nativeVoiceServiceProperties(const SchemaV3& schema)
++{
++    Bytes result;
++    for (const auto& klass : schema.classes) {
++        if (klass.name != "VoiceChatService") continue;
++        for (const auto& property : klass.properties) {
++            if (property.type != static_cast<std::uint8_t>(PropertyType::Bool))
++                throw std::invalid_argument("unexpected native voice service property");
++            result.push_back(3);
++            varint(result, 1);
++            le32(result, voice::serviceId);
++            le16(result, property.networkId);
++            result.push_back(0); // no version
++            result.push_back(1);
++        }
++        return result;
++    }
++    throw std::invalid_argument("native voice service missing from schema");
++}
++
+ Bytes replicationStream(const Bytes& item) { Bytes out{0x83}; out.insert(out.end(), item.begin(), item.end()); out.push_back(0); return out; }
+ Bytes initialServerTime()
+ {
+diff --git a/rcc-src/src/Network/VoiceBridge.cpp b/rcc-src/src/Network/VoiceBridge.cpp
+new file mode 100644
+index 0000000..efbb200
+--- /dev/null
++++ b/rcc-src/src/Network/VoiceBridge.cpp
+@@ -0,0 +1,318 @@
++#include <Network/VoiceBridge.hpp>
++
++#include <algorithm>
++#include <cmath>
++#include <iostream>
++#include <stdexcept>
++
++namespace rccthing::network::voice {
++namespace {
++constexpr std::size_t maxCommands = 512;
++constexpr std::size_t maxOutgoing = 512;
++constexpr std::size_t maxResponse = 4 * 1024 * 1024;
++
++std::string positionJson(const std::optional<std::array<float, 3>>& value)
++{
++    if (!value) return "null";
++    // The relay's cutoff is 80 studs, so whole studs are precise enough.
++    std::string out = "[";
++    for (const float axis : *value) {
++        if (!std::isfinite(axis) || std::abs(axis) > 1.0e6f) return "null";
++        if (out.size() > 1) out += ',';
++        out += std::to_string(std::llround(axis));
++    }
++    return out + "]";
++}
++std::string idList(const std::vector<std::uint64_t>& ids)
++{
++    std::string out = "[";
++    for (const auto id : ids) {
++        if (out.size() > 1) out += ',';
++        out += std::to_string(id);
++    }
++    return out + "]";
++}
++} // namespace
++
++Bridge::Bridge(Config config, std::string room)
++    : config_(std::move(config)), room_(std::move(room))
++{
++    while (!config_.controlUrl.empty() && config_.controlUrl.back() == '/') config_.controlUrl.pop_back();
++    worker_ = std::thread(&Bridge::run, this);
++}
++
++Bridge::~Bridge()
++{
++    stopping_ = true;
++    wake_.notify_all();
++    if (worker_.joinable()) worker_.join();
++}
++
++void Bridge::add(const std::string& connection, std::uint64_t userId)
++{
++    std::lock_guard lock(mutex_);
++    commands_.push_back({Command::Type::Add, connection, userId, {}, {}});
++    wake_.notify_one();
++}
++
++void Bridge::remove(const std::string& connection)
++{
++    std::lock_guard lock(mutex_);
++    // Never dropped, whatever the queue holds: a departed player must leave the room.
++    commands_.push_back({Command::Type::Remove, connection, 0, {}, {}});
++    std::erase_if(outgoing_, [&](const Outgoing& item) { return item.connection == connection; });
++    wake_.notify_one();
++}
++
++void Bridge::event(const std::string& connection, std::string name, http::Json arguments)
++{
++    std::lock_guard lock(mutex_);
++    if (commands_.size() >= maxCommands) return;
++    commands_.push_back({Command::Type::Event, connection, 0, std::move(name), std::move(arguments)});
++    wake_.notify_one();
++}
++
++void Bridge::positions(std::vector<Position> positions)
++{
++    std::lock_guard lock(mutex_);
++    latestPositions_ = std::move(positions);
++}
++
++std::vector<Bridge::Outgoing> Bridge::drain()
++{
++    std::lock_guard lock(mutex_);
++    std::vector<Outgoing> result;
++    result.swap(outgoing_);
++    return result;
++}
++
++std::string Bridge::call(const char* method, const std::string& path, const std::string& body)
++{
++    return http::send(method, config_.controlUrl + path, body, "Bearer " + config_.controlKey,
++                      maxResponse);
++}
++
++bool Bridge::ensureRoom()
++{
++    if (roomOpen_) return true;
++    try {
++        call("POST", "/rooms/" + room_, "{}");
++        roomOpen_ = true;
++    } catch (const std::exception& error) {
++        std::cerr << "voice: could not open the relay room: " << error.what() << '\n';
++    }
++    return roomOpen_;
++}
++
++void Bridge::collect(const std::string& response)
++{
++    const auto answer = http::parseJson(response);
++    const auto* events = answer.find("events");
++    if (!events) return;
++    for (const auto& item : events->items) {
++        const auto* participant = item.find("participantId");
++        const auto* name = item.find("event");
++        const auto* arguments = item.find("args");
++        if (!participant || !name || !arguments) continue;
++        const auto member = members_.find(participant->asString());
++        if (member == members_.end() || !member->second.joined) continue;
++        try {
++            auto packet = encodeServerEvent(name->asString(), *arguments);
++            std::lock_guard lock(mutex_);
++            if (outgoing_.size() < maxOutgoing)
++                outgoing_.push_back({member->first, std::move(packet)});
++        } catch (const std::invalid_argument&) {
++            // Arguments are not logged: they can hold SDP or TURN credentials.
++            std::cerr << "voice: dropped a relay event that does not match the native schema\n";
++        }
++    }
++}
++
++void Bridge::join(const std::string& connection, Member& member)
++{
++    if (member.joined || member.revoked || !ensureRoom()) return;
++    member.sentPosition = member.position;
++    call("POST", "/rooms/" + room_ + "/participants/" + connection,
++         "{\"userId\":" + std::to_string(member.userId) +
++             ",\"authorized\":true,\"consented\":true,\"position\":" + member.position +
++             ",\"muted\":true,\"blocked\":" + idList(member.blocked) + "}");
++    member.joined = true;
++}
++
++void Bridge::leave(const std::string& connection, Member& member)
++{
++    if (!member.joined) return;
++    member.joined = false;
++    {
++        std::lock_guard lock(mutex_);
++        std::erase_if(outgoing_, [&](const Outgoing& item) { return item.connection == connection; });
++    }
++    try {
++        call("DELETE", "/rooms/" + room_ + "/participants/" + connection, "{}");
++    } catch (const std::exception& error) {
++        // Closing the whole room is the safe answer when one member cannot be removed.
++        std::cerr << "voice: leave failed, closing the room: " << error.what() << '\n';
++        try { call("DELETE", "/rooms/" + room_, "{}"); } catch (const std::exception&) {}
++        roomOpen_ = false;
++        for (auto& [id, other] : members_) other.joined = false;
++    }
++}
++
++void Bridge::handle(Command& command)
++{
++    if (command.type == Command::Type::Add) {
++        members_[command.connection].userId = command.userId;
++        refreshState();
++        return;
++    }
++    const auto found = members_.find(command.connection);
++    if (found == members_.end()) return;
++    auto& member = found->second;
++    if (command.type == Command::Type::Remove) {
++        leave(found->first, member);
++        members_.erase(found);
++        return;
++    }
++    const auto now = std::chrono::steady_clock::now();
++    if (now - member.windowStart >= std::chrono::seconds(10)) {
++        member.windowStart = now;
++        member.eventsInWindow = 0;
++    }
++    if (++member.eventsInWindow > 100 || member.revoked) return;
++    if (command.name.rfind("VoiceChatClientVoiceCapability", 0) == 0) {
++        refreshState(); // consent and blocks as they are now, before the player can be heard
++        if (stateFailures_ != 0) return;
++        join(found->first, member);
++    }
++    if (!member.joined) return;
++    http::Json body;
++    body.type = http::Json::Type::Object;
++    http::Json name;
++    name.type = http::Json::Type::String;
++    name.text = command.name;
++    body.fields.emplace_back("event", std::move(name));
++    body.fields.emplace_back("args", std::move(command.arguments));
++    collect(call("POST", "/rooms/" + room_ + "/native/participants/" + found->first + "/events",
++                 json(body)));
++}
++
++void Bridge::refreshState()
++{
++    if (members_.empty()) return;
++    try {
++        std::vector<std::uint64_t> ids;
++        for (const auto& [connection, member] : members_) ids.push_back(member.userId);
++        const auto answer = http::parseJson(
++            http::post(config_.stateUrl, "{\"players\":" + idList(ids) + "}", maxResponse));
++        const auto* players = answer.find("players");
++        if (!players || players->type != http::Json::Type::Array)
++            throw std::runtime_error("no players in the voice state answer");
++        for (auto& [connection, member] : members_) {
++            bool enabled = false;
++            std::vector<std::uint64_t> blocked;
++            for (const auto& player : players->items) {
++                const auto* id = player.find("userId");
++                if (!id || static_cast<std::uint64_t>(id->asNumber()) != member.userId) continue;
++                const auto* flag = player.find("enabled");
++                enabled = flag && flag->type == http::Json::Type::Bool && flag->boolean;
++                if (const auto* list = player.find("blocked"))
++                    for (const auto& item : list->items)
++                        if (blocked.size() < 1000)
++                            blocked.push_back(static_cast<std::uint64_t>(item.asNumber()));
++                break;
++            }
++            if (!enabled) {
++                member.revoked = true;
++                leave(connection, member);
++                continue;
++            }
++            if (member.joined && member.blocked != blocked)
++                call("PATCH", "/rooms/" + room_ + "/participants/" + connection,
++                     "{\"blocked\":" + idList(blocked) + "}");
++            member.blocked = std::move(blocked);
++        }
++        stateFailures_ = 0;
++    } catch (const std::exception& error) {
++        std::cerr << "voice: could not refresh consent and blocks: " << error.what() << '\n';
++        // Without current consent and blocks nobody keeps talking.
++        if (++stateFailures_ >= 3)
++            for (auto& [connection, member] : members_) leave(connection, member);
++    }
++}
++
++void Bridge::sendPositions()
++{
++    std::vector<Position> latest;
++    {
++        std::lock_guard lock(mutex_);
++        latest = latestPositions_;
++    }
++    for (const auto& position : latest) {
++        const auto found = members_.find(position.connection);
++        if (found == members_.end()) continue;
++        auto& member = found->second;
++        member.position = positionJson(position.value);
++        if (!member.joined || member.position == member.sentPosition) continue;
++        call("PATCH", "/rooms/" + room_ + "/participants/" + found->first,
++             "{\"position\":" + member.position + "}");
++        member.sentPosition = member.position;
++    }
++}
++
++void Bridge::run()
++{
++    using namespace std::chrono_literals;
++    auto lastTick = std::chrono::steady_clock::now();
++    auto lastState = lastTick, lastRenew = lastTick, lastPositions = lastTick;
++    while (!stopping_) {
++        std::deque<Command> commands;
++        {
++            std::unique_lock lock(mutex_);
++            wake_.wait_for(lock, 100ms, [&] { return stopping_ || !commands_.empty(); });
++            commands.swap(commands_);
++        }
++        const auto guard = [](const auto& work) {
++            try {
++                work();
++            } catch (const std::exception& error) {
++                std::cerr << "voice: relay request failed: " << error.what() << '\n';
++            }
++        };
++        for (auto& command : commands) {
++            if (stopping_) break;
++            guard([&] { handle(command); });
++        }
++        const auto now = std::chrono::steady_clock::now();
++        const bool active = std::any_of(members_.begin(), members_.end(),
++                                        [](const auto& item) { return item.second.joined; });
++        if (now - lastState >= 3s) {
++            lastState = now;
++            guard([&] { refreshState(); });
++        }
++        if (active && now - lastPositions >= 200ms) {
++            lastPositions = now;
++            guard([&] { sendPositions(); });
++        } else if (!active) {
++            guard([&] { sendPositions(); }); // remembers positions for the join; sends nothing
++        }
++        if (active && now - lastTick >= 500ms) {
++            lastTick = now;
++            guard([&] { collect(call("POST", "/rooms/" + room_ + "/native/tick", "{}")); });
++        }
++        if (roomOpen_ && now - lastRenew >= 60s) {
++            lastRenew = now;
++            try {
++                call("PATCH", "/rooms/" + room_, "{}");
++            } catch (const std::exception& error) {
++                std::cerr << "voice: relay room lost: " << error.what() << '\n';
++                roomOpen_ = false;
++                for (auto& [connection, member] : members_) member.joined = false;
++            }
++        }
++    }
++    if (roomOpen_) {
++        try { call("DELETE", "/rooms/" + room_, "{}"); } catch (const std::exception&) {}
++    }
++}
++
++} // namespace rccthing::network::voice
+diff --git a/rcc-src/tests/loopback_regression.cpp b/rcc-src/tests/loopback_regression.cpp
+index b5adbd9..34702d0 100644
+--- a/rcc-src/tests/loopback_regression.cpp
++++ b/rcc-src/tests/loopback_regression.cpp
+@@ -527,10 +527,19 @@ void runJoin(bool serverScripts, const std::filesystem::path& extraContent,
+         if (!client.waitFor([&](const Bytes& m) { return m[0] == 0x83 && contains(m, torsoColor) &&
+                                                          contains(m, modelName); }, 1000))
+             fail("the character model is not named after the player");
++        // The character's records are compressed, and a name can be encoded as a match against
++        // earlier bytes ("LoopbackHat" after "LoopbackUser"), so decompress before searching.
++        Bytes characterRecords;
++        for (const Bytes& m : client.messages) {
++            if (m[0] != 0x83 || !contains(m, torsoColor)) continue;
++            const Bytes magic{0x28, 0xb5, 0x2f, 0xfd};
++            const auto frame = std::search(m.begin(), m.end(), magic.begin(), magic.end());
++            if (frame != m.end() && frame - m.begin() >= 8)
++                characterRecords = storedZstdPayload(m, static_cast<std::size_t>(frame - m.begin()));
++        }
+         for (const std::string text : {"LoopbackHat", "AccessoryWeld"}) {
+             const Bytes needle(text.begin(), text.end());
+-            if (!client.waitFor([&](const Bytes& m) { return m[0] == 0x83 && contains(m, torsoColor) &&
+-                                                             contains(m, needle); }, 1000))
++            if (!contains(characterRecords, needle))
+                 fail("the character does not wear the avatar API's accessory");
+         }
+ 
+diff --git a/rcc-src/tests/native_voice_regression.cpp b/rcc-src/tests/native_voice_regression.cpp
+new file mode 100644
+index 0000000..fce2ea3
+--- /dev/null
++++ b/rcc-src/tests/native_voice_regression.cpp
+@@ -0,0 +1,58 @@
++#include <Network/NativeVoice.hpp>
++
++#include <iostream>
++#include <limits>
++#include <stdexcept>
++
++using namespace rccthing::network;
++namespace {
++void check(bool condition, const char* message) {if (!condition) throw std::runtime_error(message);}
++http::Json text(const char* s) {http::Json j; j.type = http::Json::Type::String; j.text = s; return j;}
++http::Json number(double n) {http::Json j; j.type = http::Json::Type::Number; j.number = n; return j;}
++http::Json array(std::initializer_list<http::Json> items) {http::Json j; j.type = http::Json::Type::Array; j.items = items; return j;}
++template<class F> void rejects(F function)
++{
++    bool rejected = false;
++    try {function();} catch (const std::invalid_argument&) {rejected = true;}
++    check(rejected, "invalid native voice input was accepted");
++}
++}
++int main()
++{
++    try {
++        const auto joined = voice::encodeServerEvent("JoinedVoice", array({text("job"), number(1), text("s"), text("job")}));
++        const voice::Bytes fixture{0x83, 7, 1, 0, 0, 0xa0, 0xf3, 18, 0,
++                                   3, 'j', 'o', 'b', 2, 1, 's', 3, 'j', 'o', 'b', 0};
++        check(joined == fixture, "JoinedVoice wire fixture changed");
++        const voice::Bytes mute{1, 8, 0xff, 0, 0, 0, 0, 0, 0, 0, 1, 's'};
++        std::size_t offset = 0;
++        http::Json decoded;
++        check(voice::decodeClientArguments(voice::eventId("SubscribeStateChange"), mute, offset, decoded), "mute decode failed");
++        check(offset == mute.size(), "native voice decoder consumed the wrong byte count");
++        check(voice::json(decoded) == "[1,{\"base64\":\"/wAAAAAAAAA=\"},\"s\"]", "binary user ID was not preserved");
++
++        const auto verifyFailure = [](const voice::Bytes& bytes) {
++            std::size_t cursor = 0;
++            auto unchanged = text("unchanged");
++            check(!voice::decodeClientArguments(voice::eventId("PublishingHandshakeInitiated"), bytes, cursor, unchanged), "malformed native payload accepted");
++            check(cursor == 0 && unchanged.text == "unchanged", "failed native decode was not atomic");
++        };
++        verifyFailure({10, 'v'}); // truncated SDP
++        verifyFailure({0, 2, 0}); // enum value outside MuteState
++        verifyFailure({0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2}); // overflowing length
++
++        std::size_t cursor = 0;
++        http::Json output;
++        check(!voice::decodeClientArguments(voice::eventId("JoinedVoice"), {}, cursor, output), "client spoofed server-only event");
++        rejects([] {voice::encodeServerEvent("PublishingHandshakeInitiated", array({}));});
++        rejects([] {voice::encodeServerEvent("JoinedVoice", array({text("job"), number(9007199254740992.0), text("s"), text("job")}));});
++        rejects([] {voice::encodeServerEvent("JoinedVoice", array({text("job"), number(std::numeric_limits<double>::infinity()), text("s"), text("job")}));});
++        rejects([] {voice::encodeServerEvent("UserTurnAuth", array({text("s"), text("u"), text("p"), number(60), number(1)}));});
++        check(voice::json(text("a\n\"\\")) == "\"a\\u000a\\\"\\\\\"", "JSON control character escaping failed");
++        std::cout << "PASS: native voice wire fixture, binary IDs, bounds, directions and JSON escaping\n";
++        return 0;
++    } catch (const std::exception& error) {
++        std::cerr << error.what() << '\n';
++        return 1;
++    }
++}
+diff --git a/rcc-src/tests/replication_regression.cpp b/rcc-src/tests/replication_regression.cpp
+index 34c856a..7f31a83 100644
+--- a/rcc-src/tests/replication_regression.cpp
++++ b/rcc-src/tests/replication_regression.cpp
+@@ -2,6 +2,7 @@
+ #include <Network/PlaceFile.hpp>
+ #include <Network/Protocol.hpp>
+ #include <Network/Replication.hpp>
++#include <Network/NativeVoice.hpp>
+ #include "../src/Network/RobloxSchemaTables.inc"
+ #ifdef NDEBUG
+ #undef NDEBUG
+@@ -2042,6 +2043,37 @@ int main() {
+         assert((sequencedFrames[2].payload == Bytes{0x83, 0x00}));
+         assert(protocol::isSequenced(1) && protocol::isSequenced(4) && !protocol::isSequenced(3));
+     }
++    {
++        namespace voice = rccthing::network::voice;
++        const auto ordinary = replication::parseSchemaV3(replication::networkSchemaDefinition());
++        const auto enabled = replication::parseSchemaV3(replication::networkSchemaDefinition(true, true));
++        assert(ordinary.ok && enabled.ok);
++        assert(ordinary.schema.classes.size() == 71);
++        assert(ordinary.schema.enums.size() == 15 && ordinary.schema.events.size() == 8);
++        assert(enabled.schema.classes.size() == 72 && enabled.schema.enums.size() == 17);
++        const auto& service = enabled.schema.classes.back();
++        assert(service.name == "VoiceChatService" && service.networkId == 71);
++        assert(service.events.size() == voice::events().size());
++        for (std::size_t i = 0; i < service.events.size(); ++i) {
++            const auto& event = service.events[i];
++            const auto& definition = voice::events()[i];
++            assert(event.name == definition.name);
++            assert(event.networkId == voice::eventId(event.name));
++            assert(event.arguments.size() == definition.arguments.size());
++            for (std::size_t a = 0; a < event.arguments.size(); ++a) {
++                assert(event.arguments[a].type == definition.arguments[a].schemaType());
++                if (const char* enumName = definition.arguments[a].enumName())
++                    assert(enabled.schema.enums[event.arguments[a].enumId].name == enumName);
++            }
++        }
++        const auto properties = replication::nativeVoiceServiceProperties(enabled.schema);
++        assert(properties.size() == 40);
++        for (std::size_t i = 0; i < properties.size(); i += 10) {
++            assert(properties[i] == 3 && properties[i + 1] == 1);
++            assert(readLe32(properties, i + 2) == voice::serviceId);
++            assert(properties[i + 8] == 0 && properties[i + 9] == 1);
++        }
++    }
+     std::filesystem::remove_all(fixturePath);
+     std::cout << "BLAKE2b-128 vectors and modern Player/PlayerGui packets passed\n";
+ }
+diff --git a/rcc-src/tests/voice_bridge_driver.cpp b/rcc-src/tests/voice_bridge_driver.cpp
+new file mode 100644
+index 0000000..2e09d4a
+--- /dev/null
++++ b/rcc-src/tests/voice_bridge_driver.cpp
+@@ -0,0 +1,46 @@
++// Drives voice::Bridge from stdin for server/voice/bridge.test.mjs.
++// usage: voice-bridge-driver <controlUrl> <stateUrl>   (key in RYZON_VOICE_CONTROL_KEY)
++#include <Network/VoiceBridge.hpp>
++
++#include <cstdlib>
++#include <iostream>
++#include <sstream>
++
++using namespace rccthing::network;
++
++int main(int argc, char** argv)
++{
++    const char* key = std::getenv("RYZON_VOICE_CONTROL_KEY");
++    if (argc != 3 || !key) return 2;
++    voice::Bridge bridge({argv[1], key, argv[2]}, "job-test");
++    std::string line;
++    while (std::getline(std::cin, line)) {
++        std::istringstream in(line);
++        std::string verb, connection;
++        in >> verb >> connection;
++        if (verb == "add") {
++            std::uint64_t userId = 0;
++            in >> userId;
++            bridge.add(connection, userId);
++        } else if (verb == "remove") {
++            bridge.remove(connection);
++        } else if (verb == "capability") {
++            http::Json arguments;
++            arguments.type = http::Json::Type::Array;
++            bridge.event(connection, "VoiceChatClientVoiceCapability", arguments);
++        } else if (verb == "position") {
++            std::array<float, 3> at{};
++            in >> at[0] >> at[1] >> at[2];
++            bridge.positions({{connection, at}});
++        } else if (verb == "drain") {
++            for (const auto& item : bridge.drain()) {
++                const auto id = static_cast<std::uint16_t>(item.packet[7] | (item.packet[8] << 8));
++                std::cout << "event " << item.connection << ' ' << voice::event(id)->name << '\n';
++            }
++            std::cout << "end" << std::endl;
++        } else if (verb == "quit") {
++            break;
++        }
++    }
++    return 0;
++}

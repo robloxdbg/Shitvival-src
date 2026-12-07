@@ -1,0 +1,104 @@
+{
+    "defaultGroups": [
+        {
+            "group": {
+                "id": 1,
+                "name": "2026E Developers",
+                "memberCount": 1,
+                "hasVerifiedBadge": true
+            },
+            "role": {
+                "id": 4,
+                "name": "Owner",
+                "rank": 255
+            }
+        }
+    ],
+    "groups": {
+        "1": {
+            "id": 1,
+            "name": "2026E Developers",
+            "description": "The official 2026E development and community group.",
+            "owner": {
+                "hasVerifiedBadge": true,
+                "userId": 139397628,
+                "username": "Synthle",
+                "displayName": "Synthle"
+            },
+            "shout": {
+                "body": "Welcome to 2026E!",
+                "poster": {
+                    "hasVerifiedBadge": true,
+                    "userId": 139397628,
+                    "username": "Synthle",
+                    "displayName": "Synthle"
+                },
+                "created": "2026-09-20T00:00:00.000Z",
+                "updated": "2026-09-20T00:00:00.000Z"
+            },
+            "memberCount": 1,
+            "isBuildersClubOnly": false,
+            "publicEntryAllowed": true,
+            "hasVerifiedBadge": true,
+            "hasSocialModules": false,
+            "roles": [
+                {
+                    "id": 1,
+                    "name": "Guest",
+                    "rank": 0,
+                    "memberCount": 0
+                },
+                {
+                    "id": 2,
+                    "name": "Member",
+                    "rank": 1,
+                    "memberCount": 0
+                },
+                {
+                    "id": 3,
+                    "name": "Admin",
+                    "rank": 254,
+                    "memberCount": 0
+                },
+                {
+                    "id": 4,
+                    "name": "Owner",
+                    "rank": 255,
+                    "memberCount": 1
+                }
+            ]
+        }
+    },
+    "users": {
+        "139397628": [
+            {
+                "group": {
+                    "id": 1,
+                    "name": "2026E Developers",
+                    "memberCount": 1,
+                    "hasVerifiedBadge": true
+                },
+                "role": {
+                    "id": 4,
+                    "name": "Owner",
+                    "rank": 255
+                }
+            }
+        ],
+        "1": [
+            {
+                "group": {
+                    "id": 1,
+                    "name": "2026E Developers",
+                    "memberCount": 1,
+                    "hasVerifiedBadge": true
+                },
+                "role": {
+                    "id": 4,
+                    "name": "Owner",
+                    "rank": 255
+                }
+            }
+        ]
+    }
+}

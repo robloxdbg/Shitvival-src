@@ -1,0 +1,34 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Rbx.Api.Data;
+using Rbx.Api.Infrastructure;
+using Rbx.Api.Site;
+var conn=Environment.GetEnvironmentVariable("RYZON_TEST_DB_CONNECTION")??throw new Exception("Set RYZON_TEST_DB_CONNECTION for the isolated test database");
+var parsed=new NpgsqlConnectionStringBuilder(conn);
+if(parsed.Database!="ryzon_render_test"||parsed.Host!="127.0.0.1")throw new Exception("Only isolated test DB allowed");
+await using var db=new AppDb(new DbContextOptionsBuilder<AppDb>().UseNpgsql(conn).Options);
+await using var transaction=await db.Database.BeginTransactionAsync();
+try {
+ var suffix=Guid.NewGuid().ToString("N")[..10];
+ var me=new User{Username="OwnerCheck"+suffix,DisplayName="Owner",Birthdate=new DateOnly(2000,1,1)};
+ var other=new User{Username="OtherCheck"+suffix,DisplayName="Other",Birthdate=new DateOnly(2000,1,1)};
+ db.Users.AddRange(me,other);await db.SaveChangesAsync();
+ var own=new Rbx.Api.Data.Group{Name="Owned"+suffix,OwnerId=me.Id};
+ var member=new Rbx.Api.Data.Group{Name="MemberOnly"+suffix,OwnerId=other.Id};
+ var transferred=new Rbx.Api.Data.Group{Name="FormerOwner"+suffix,OwnerId=other.Id};
+ db.Groups.AddRange(own,member,transferred);await db.SaveChangesAsync();
+ var memberRole=new GroupRole{GroupId=member.Id,Name="Member",Rank=1};
+ var staleRole=new GroupRole{GroupId=transferred.Id,Name="Owner",Rank=255};
+ db.GroupRoles.AddRange(memberRole,staleRole);await db.SaveChangesAsync();
+ db.GroupMembers.AddRange(new GroupMember{GroupId=member.Id,UserId=me.Id,RoleId=memberRole.Id},new GroupMember{GroupId=transferred.Id,UserId=me.Id,RoleId=staleRole.Id});await db.SaveChangesAsync();
+ var ctx=new DefaultHttpContext();ctx.Items[SessionMiddleware.ItemKey]=new CurrentUser(me.Id,me.Username,me.DisplayName,false,"test","test");
+ var controller=new CreatorHubApiController(db){ControllerContext=new ControllerContext{HttpContext=ctx}};
+ var response=JsonSerializer.SerializeToElement(await controller.Groups());
+ var ids=response.GetProperty("groups").EnumerateArray().Select(g=>g.GetProperty("id").GetInt64()).ToArray();
+ if(!ids.SequenceEqual(new[]{own.Id}))throw new Exception("Switcher leaked member-only or former-owned group");
+ if(ctx.Response.Headers.CacheControl!="no-store")throw new Exception("Switcher response must not be cached");
+ Console.WriteLine("PASS owned group included without membership; ordinary membership and stale owner role excluded; response no-store");
+}finally{await transaction.RollbackAsync();}

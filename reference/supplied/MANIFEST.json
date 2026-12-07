@@ -1,0 +1,22 @@
+[
+  {
+    "file": "AGENT_PROMPT.md",
+    "bytes": 10318,
+    "sha256": "55949e6a8dddddb2d200f2b02b47fda93582f081b781b1ab0514e1b6bca9a219"
+  },
+  {
+    "file": "README.md",
+    "bytes": 4591,
+    "sha256": "77a2af29d8e4cabcd968e16f84bfd5f740e79f19a82df645390533140182bfd1"
+  },
+  {
+    "file": "create.html",
+    "bytes": 125336,
+    "sha256": "de1fc73c5bfba167b071b01141f7190e45ff8e3e45268c2d002342332b2e27c3"
+  },
+  {
+    "file": "screnshots.zip",
+    "bytes": 1559049,
+    "sha256": "7f791d9c9571504b7a0c4cae90dffeb2c3761c6345168b9581aeaa58b26dca47"
+  }
+]

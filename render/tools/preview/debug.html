@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script></head>
+<body><script type="module">
+// Preview of an avatar-3d manifest, loaded the way Roblox's Thumbnails3d viewer does (OBJLoader + MTLLoader, files by hash,
+// map_fragment = mix(Kd, texture.rgb, texture.a)). Query: ?m=<manifestHash>&s=<px>&yaw=<deg>
+import * as THREE from 'three'; import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'; import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+THREE.ShaderChunk.map_fragment = `
+#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  diffuseColor.rgb = mix(diffuseColor.rgb, sampledDiffuseColor.rgb, sampledDiffuseColor.a);
+#endif`;
+const q = new URLSearchParams(location.search); const S = +(q.get('s') || 420);
+const man = await (await fetch('/files/' + q.get('m'))).json();
+const mtlText = await (await fetch('/files/' + man.mtl)).text();
+const mtl = new MTLLoader().setResourcePath('/files/').parse(mtlText.replace(/^Material Color$/gm, ''), '');
+mtl.preload();
+for (const m of Object.values(mtl.materials)) { if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; } m.transparent = !!/rbx_alphamode/.test('') ; }
+// decal materials (rbx_alphamode transparent): alpha-blended
+for (const block of mtlText.split('newmtl ').slice(1)) { const name = block.split('\n')[0].trim(); if (/rbx_alphamode transparent/.test(block)) { const m = mtl.materials[name]; m.transparent = true; m.alphaTest = 0.01; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 t = texture2D(map, vMapUv); diffuseColor = vec4(t.rgb, t.a * opacity);\n#endif'); }; } }
+const obj = new OBJLoader().setMaterials(mtl).parse(await (await fetch('/files/' + man.obj)).text());
+const scene = new THREE.Scene(); scene.add(obj);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true }); r.setSize(S, S); r.outputColorSpace = THREE.SRGBColorSpace; document.body.appendChild(r.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 1.6)); const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-1, 1.2, -0.8); scene.add(key);
+const c = man.camera; const cam = new THREE.PerspectiveCamera(c.fov, 1, 0.1, 100);
+const ctr = new THREE.Vector3((man.aabb.min.x + man.aabb.max.x) / 2, (man.aabb.min.y + man.aabb.max.y) / 2, (man.aabb.min.z + man.aabb.max.z) / 2);
+const off = new THREE.Vector3(c.position.x, c.position.y, c.position.z).sub(ctr).applyAxisAngle(new THREE.Vector3(0, 1, 0), (+(q.get('yaw') || 0)) * Math.PI / 180);
+cam.position.copy(ctr).add(off); cam.lookAt(ctr);
+const draw = () => { r.render(scene, cam); window.__done = true; };
+if (THREE.DefaultLoadingManager.isLoading === false && !Object.values(mtl.materials).some(m => m.map && !m.map.image)) draw(); else THREE.DefaultLoadingManager.onLoad = draw;
+setTimeout(draw, 8000);
+</script></body></html>

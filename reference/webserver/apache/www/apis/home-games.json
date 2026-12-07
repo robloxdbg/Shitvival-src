@@ -1,0 +1,22 @@
+{
+    "games": [
+        {
+            "universeId": 1,
+            "rootPlaceId": 1,
+            "name": "RBLXHUB Forever",
+            "description": "Set in November 2055, Re:Infected is an infection-based zombie game.",
+            "totalUpVotes": 1,
+            "totalDownVotes": 0,
+            "playerCount": 1,
+            "creatorName": "Kanye",
+            "creatorType": "User",
+            "creatorId": 28063804,
+            "price": null,
+            "isSponsored": false,
+            "nativeAdData": "",
+            "imageToken": null,
+            "genre": "",
+            "iconImageAssetId": 85530257967981
+        }
+    ]
+}

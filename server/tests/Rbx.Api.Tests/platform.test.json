@@ -1,0 +1,26 @@
+{
+  "_comment": "Server-side answers for the page's configuration services. behaviors -> /universal-app-configuration/v1/behaviors/{name}/content; experiments -> product-experimentation-platform layer parameters. Anything not listed answers 'not configured' and the page uses its built-in defaults.",
+  "behaviors": {
+    "web-rename-friends": {
+      "renameFriendsToConnections": false
+    }
+  },
+  "experiments": {
+    "Social.Friends": {
+      "enableAddFriendsTileOnWeb": true,
+      "enableNewFriendRequestsBadge": true
+    }
+  },
+  "chat": {
+    "_comment": "Messages containing any of these terms (case-insensitive) are rejected; the sender sees 'Your message was moderated and not sent.' Replace the example with your own list.",
+    "blockedTerms": [
+      "exampleblockedterm"
+    ]
+  },
+  "home": {
+    "_comment": "Experience ids shown in the Home 'Sponsored' row (operator-curated; there is no ad purchasing system). Empty = no Sponsored row.",
+    "sponsoredExperienceIds": [
+      2
+    ]
+  }
+}

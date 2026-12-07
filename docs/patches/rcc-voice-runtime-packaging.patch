@@ -1,0 +1,34 @@
+--- a/rcc-src/CMakeLists.txt
++++ b/rcc-src/CMakeLists.txt
+@@ -116,6 +116,8 @@
+     rccthing-base rccthing-app rccthing-network ws2_32 bcrypt comctl32
+ )
+ 
++set(RCCTHING_RUNTIME_ROOT "${RCCTHING_LEGACY_ROOT}" CACHE PATH
++    "Root containing the matching content and ExtraContent runtime folders")
+ function(copy_runtime_files target)
+ add_custom_command(TARGET ${target} POST_BUILD
+     COMMAND ${CMAKE_COMMAND} -E copy_directory
+@@ -127,19 +129,16 @@
+             "${RCCTHING_DEFAULT_PLACE_FILE}"
+             "$<TARGET_FILE_DIR:${target}>/place/place.rbxlx"
+     COMMAND ${CMAKE_COMMAND} -E copy_directory
+-            "${CMAKE_CURRENT_SOURCE_DIR}/ExtraContent"
++            "${RCCTHING_RUNTIME_ROOT}/ExtraContent"
+             "$<TARGET_FILE_DIR:${target}>/ExtraContent"
+     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+-            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zstd/libzstd.dll"
++            "${RCCTHING_LEGACY_ROOT}/third_party/zstd/libzstd.dll"
+             "$<TARGET_FILE_DIR:${target}>/libzstd.dll"
+     COMMAND ${CMAKE_COMMAND} -E copy_directory
+-            "${CMAKE_CURRENT_SOURCE_DIR}/content"
++            "${RCCTHING_RUNTIME_ROOT}/content"
+             "$<TARGET_FILE_DIR:${target}>/content"
+     COMMAND ${CMAKE_COMMAND} -E make_directory
+             "$<TARGET_FILE_DIR:${target}>/logs"
+-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+-            "${CMAKE_CURRENT_SOURCE_DIR}/logs/README.md"
+-            "$<TARGET_FILE_DIR:${target}>/logs/README.md"
+ )
+ endfunction()
+ 

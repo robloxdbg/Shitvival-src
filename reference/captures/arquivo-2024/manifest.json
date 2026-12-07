@@ -1,0 +1,62 @@
+{
+  "catalog": {
+    "url": "https://www.roblox.com/catalog",
+    "ts": "20240607012432",
+    "bytes": 99326,
+    "page": "Catalog"
+  },
+  "game": {
+    "url": "https://www.roblox.com/games/14829484212/Studio-NOS-Jeugdjournaal",
+    "ts": "20240618141925",
+    "bytes": 120074,
+    "page": "GameDetail"
+  },
+  "group": {
+    "url": "https://www.roblox.com/groups/6734135/Parlo-Fan-Group",
+    "ts": "20240522000803",
+    "bytes": 106524,
+    "page": "GroupDetails"
+  },
+  "item": {
+    "url": "https://www.roblox.com/catalog/4708180652/Flamingo",
+    "ts": "20240522000252",
+    "bytes": 114902,
+    "page": "CatalogItem"
+  },
+  "landing": {
+    "url": "https://www.roblox.com/",
+    "ts": "20241121225014",
+    "bytes": 67956,
+    "page": "Landing"
+  },
+  "login": {
+    "url": "https://www.roblox.com/Login",
+    "ts": "20241121225018",
+    "bytes": 82588,
+    "page": "Login"
+  },
+  "profile": {
+    "url": "https://www.roblox.com/users/2697643952/profile",
+    "ts": "20240522001105",
+    "bytes": 119641,
+    "page": "Profile"
+  },
+  "friends": {
+    "url": "https://www.roblox.com/users/34135928/friends",
+    "ts": "20230309190614",
+    "bytes": 89167,
+    "page": "Friends"
+  },
+  "discover": {
+    "url": "https://www.roblox.com/discover",
+    "ts": "20240607035143",
+    "bytes": 98840,
+    "page": "Games"
+  },
+  "charts": {
+    "url": "https://www.roblox.com/charts",
+    "ts": "20241121225024",
+    "bytes": 83376,
+    "page": "Games"
+  }
+}

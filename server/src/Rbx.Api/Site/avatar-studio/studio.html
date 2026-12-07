@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" data-theme="[[THEME]]" data-mode="[[MODE]]" data-scene="[[SCENE]]">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatar - Ryzon</title>
+<link rel="icon" href="/brand/favicon.png">
+<script>
+(function(){var root=document.documentElement,theme=new URLSearchParams(location.search).get('theme');
+try { theme=theme||sessionStorage.getItem('ryzon-avatar-theme'); } catch(e){}
+theme=String(theme||root.dataset.theme).toLowerCase();root.dataset.theme=theme==='light'?'light':'dark';})();
+</script>
+<link rel="stylesheet" href="/avatar-studio/studio.css">
+<script type="importmap">{"imports":{"three":"/avatar-studio/three.module.min.js"}}</script>
+<script>window.__studio = { csrf: "[[CSRF]]" };</script>
+</head>
+<body>
+<div id="studio">
+  <div class="viewport" id="viewport">
+    <canvas id="stage"></canvas>
+    <div class="loading" id="loading"><div class="spinner"></div></div>
+  </div>
+
+  <!-- Accessory Adjustment -->
+  <section class="aa" id="aa" hidden>
+    <header class="topbar">
+      <button class="icon-btn" id="aa-back" aria-label="Back"><i class="bi">arrow-large-left</i></button>
+      <h1 class="text-heading-small">Accessory Adjustment</h1>
+      <button class="text-btn" id="aa-save" disabled>Save</button>
+    </header>
+    <nav class="rail rail-left" id="aa-categories" aria-label="Categories">
+      <button class="rail-tile selected" data-category="accessories" aria-label="Accessories"><i class="bi">hat-fedora</i></button>
+    </nav>
+    <nav class="rail rail-right" id="aa-items" aria-label="Accessories"></nav>
+    <div class="aa-empty" id="aa-empty" hidden>
+      <i class="bi big">hat-fedora</i>
+      <p>No accessories equipped</p>
+      <a class="btn btn-standard" href="/my/avatar">Go to Avatar Editor</a>
+    </div>
+    <div class="aa-empty" id="studio-error" hidden>
+      <i class="bi big">triangle-exclamation</i>
+      <p id="studio-error-text">Your avatar could not be loaded.</p>
+      <button class="btn btn-standard" id="studio-retry" type="button">Try again</button>
+    </div>
+    <div class="controlbar" id="aa-controls" hidden>
+      <div class="segmented" role="tablist">
+        <button role="tab" data-tool="position" class="selected"><i class="bi">arrows-small-directional</i>Move</button>
+        <button role="tab" data-tool="rotation"><i class="bi">arrow-rotate-right</i>Rotate</button>
+        <button role="tab" data-tool="scale"><i class="bi">dual-arrows-to-corners</i>Scale</button>
+      </div>
+      <div class="sliders" id="aa-sliders"></div>
+      <div class="controlbar-actions">
+        <button class="btn btn-subtle" id="aa-reset">Reset</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Edit Profile Picture -->
+  <section class="ppe" id="ppe" hidden>
+    <div class="ppe-panel">
+      <header class="topbar">
+        <button class="icon-btn" id="ppe-back" aria-label="Back"><i class="bi">arrow-large-left</i></button>
+        <h1 class="text-heading-small">Edit Profile Picture</h1>
+        <span class="topbar-spacer"></span>
+      </header>
+
+      <div class="ppe-page" data-page="emotes">
+        <p class="ppe-subtitle">Select an emote to pose your avatar!</p>
+        <div class="emote-grid" id="emote-grid"></div>
+        <div class="ppe-band"><a class="btn btn-subtle btn-block" href="/catalog?Category=12&amp;Subcategory=39">Shop for More</a></div>
+      </div>
+
+      <div class="ppe-page" data-page="camera" hidden>
+        <p class="ppe-subtitle">Adjust the camera to frame your profile picture</p>
+        <div class="ppe-sliders">
+          <label class="slider-row"><span>Zoom</span><input type="range" id="cam-zoom" min="0" max="100" value="50"></label>
+          <label class="slider-row"><span>Rotate</span><input type="range" id="cam-rotate" min="-60" max="60" value="0"></label>
+          <button class="btn btn-subtle" id="cam-default">Default Position</button>
+        </div>
+      </div>
+
+      <div class="ppe-page" data-page="final" hidden>
+        <p class="ppe-subtitle">Choose how your profile picture is shown</p>
+        <div class="final-choices" role="radiogroup">
+          <button class="final-choice selected" data-type="1" role="radio" aria-checked="true"><span class="final-frame closeup"></span><span>Closeup</span></button>
+          <button class="final-choice" data-type="2" role="radio" aria-checked="false"><span class="final-frame fullbody"></span><span>Full Body</span></button>
+        </div>
+      </div>
+
+      <footer class="ppe-footer">
+        <button class="btn btn-subtle" id="ppe-left">Revert</button>
+        <button class="btn btn-contrast" id="ppe-right">Next</button>
+      </footer>
+    </div>
+  </section>
+
+  <div class="prompt-scrim" id="prompt" hidden>
+    <div class="prompt" role="dialog" aria-modal="true">
+      <h2 class="text-heading-small" id="prompt-title"></h2>
+      <p id="prompt-body"></p>
+      <div class="prompt-actions"><button class="btn btn-subtle" id="prompt-no"></button><button class="btn btn-contrast" id="prompt-yes"></button></div>
+    </div>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+</div>
+<script type="module" src="/avatar-studio/studio.js"></script>
+</body>
+</html>

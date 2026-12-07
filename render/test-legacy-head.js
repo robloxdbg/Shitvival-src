@@ -1,0 +1,24 @@
+"use strict";
+const assert=require("node:assert/strict"),resolve=require("./src/legacyHead");
+(async()=>{
+ const calls=[];const geometry={positions:new Float32Array([1,2,3])};
+ const helpers={loadMesh:async id=>{calls.push(["mesh",id]);return geometry},builtin:async file=>{calls.push(["builtin",file]);return geometry},loadImage:async id=>{calls.push(["image",id]);return "texture"},tintMesh:(mesh,color)=>({mesh,color})};
+ const props={MeshType:0,MeshId:"",Scale:[.8,1.2,.9],Offset:[0,.25,-.1],TextureId:"42",VertexColor:[.5,1,.75]};
+ const built=await resolve({props},helpers);
+ assert.deepEqual(calls,[["builtin","heads/head.mesh"],["image","42"]]);
+ assert.deepEqual(built.scale,[1,1,1]);assert.deepEqual(built.offset,props.Offset);assert.equal(built.texture,"texture");
+ assert.deepEqual(built.mesh.color,props.VertexColor);
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6);
+ near(built.mesh.mesh.positions[0],.72);near(built.mesh.mesh.positions[1],1.59);near(built.mesh.mesh.positions[2],2.16);
+ assert.deepEqual(Array.from(geometry.positions),[1,2,3],"cached source mesh mutated");
+ const defaults=await resolve({props:{MeshType:0,Scale:[1.25,1.25,1.25]}},helpers);
+ assert.deepEqual(defaults.scale,[1,1,1],"shipped default head must retain unit geometry scale");
+ const resized=await resolve({props:{MeshType:0,Scale:[1,1,1]}},{...helpers,size:[4,3,2]});
+ assert.deepEqual(resized.scale,[1,1,1]);near(resized.mesh.mesh.positions[1],3.7);
+ calls.length=0;
+ const file=await resolve({props:{MeshType:5,MeshId:"123",VertexColor:[1,.5,1]}},helpers);
+ assert.deepEqual(calls,[["mesh","123"]]);assert.deepEqual(file.scale,[1,1,1]);assert.deepEqual(file.offset,[0,0,0]);assert.equal(file.texture,null);
+ calls.length=0;assert.equal(await resolve({props:{MeshType:6,MeshId:""}},helpers),null);assert.deepEqual(calls,[]);
+ await assert.rejects(()=>resolve({props:{MeshType:5,MeshId:"missing"}},{...helpers,loadMesh:async()=>{throw Error("unavailable")}}),/unavailable/);
+ console.log("PASS R6 built-in Head parameters, file-head tint, authored scale/offset/texture, unsupported primitives and missing assets");
+})().catch(e=>{console.error(e);process.exitCode=1});

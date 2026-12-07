@@ -1,0 +1,188 @@
+--- a/rcc-src/include/Network/VoiceBridge.hpp
++++ b/rcc-src/include/Network/VoiceBridge.hpp
+@@ -48,6 +48,7 @@
+     void event(const std::string& connection, std::string name, http::Json arguments);
+     void positions(std::vector<Position> positions);
+     std::vector<Outgoing> drain();
++    bool authorized(std::uint64_t userId);
+ 
+ private:
+     struct Member {
+@@ -89,6 +90,7 @@
+     std::deque<Command> commands_;
+     std::vector<Position> latestPositions_;
+     std::vector<Outgoing> outgoing_;
++    std::map<std::string, std::uint64_t> authorized_;
+     std::atomic<bool> stopping_{false};
+     std::thread worker_;
+ };
+--- a/rcc-src/src/Network/VoiceBridge.cpp
++++ b/rcc-src/src/Network/VoiceBridge.cpp
+@@ -60,6 +60,7 @@
+     std::lock_guard lock(mutex_);
+     // Never dropped, whatever the queue holds: a departed player must leave the room.
+     commands_.push_back({Command::Type::Remove, connection, 0, {}, {}});
++    authorized_.erase(connection);
+     std::erase_if(outgoing_, [&](const Outgoing& item) { return item.connection == connection; });
+     wake_.notify_one();
+ }
+@@ -76,6 +77,13 @@
+ {
+     std::lock_guard lock(mutex_);
+     latestPositions_ = std::move(positions);
++}
++
++bool Bridge::authorized(std::uint64_t userId)
++{
++    std::lock_guard lock(mutex_);
++    return std::any_of(authorized_.begin(), authorized_.end(),
++                       [userId](const auto& item) { return item.second == userId; });
+ }
+ 
+ std::vector<Bridge::Outgoing> Bridge::drain()
+@@ -231,9 +239,16 @@
+                      "{\"blocked\":" + idList(blocked) + "}");
+             member.blocked = std::move(blocked);
+         }
++        {
++            std::lock_guard lock(mutex_);
++            authorized_.clear();
++            for (const auto& [connection, member] : members_)
++                if (!member.revoked) authorized_[connection] = member.userId;
++        }
+         stateFailures_ = 0;
+     } catch (const std::exception& error) {
+         std::cerr << "voice: could not refresh consent and blocks: " << error.what() << '\n';
++        { std::lock_guard lock(mutex_); authorized_.clear(); }
+         // Without current consent and blocks nobody keeps talking.
+         if (++stateFailures_ >= 3)
+             for (auto& [connection, member] : members_) leave(connection, member);
+--- a/rcc-src/include/Runtime/Runtime.hpp
++++ b/rcc-src/include/Runtime/Runtime.hpp
+@@ -25,6 +25,8 @@
+     Runtime& operator=(const Runtime&) = delete;
+ 
+     void setLog(LogFn log);
++    // Host-only, nonblocking policy resolver. No resolver means voice is disabled.
++    void setVoiceEligibility(std::function<bool(std::int64_t)> resolver);
+ 
+     // Runs every .lua file in `directory` (sorted by name) after the built-in prelude. They
+     // implement engine services (GuiService, TweenService, ...) in Luau. RCC_RUNTIME_EXT adds a
+--- a/rcc-src/src/Runtime/Runtime.cpp
++++ b/rcc-src/src/Runtime/Runtime.cpp
+@@ -72,6 +72,7 @@
+     lua_State* L = nullptr;
+     std::vector<Runtime::OutgoingEvent> outgoing;
+     LogFn log;
++    std::function<bool(std::int64_t)> voiceEligibility;
+     InstancePtr game;
+     InstancePtr coreScriptsFolder;
+     InstancePtr playerScriptsFolder;
+@@ -1298,6 +1299,19 @@
+ 
+ // __propertyDefault(className, property) -> the schema default for that property, walking
+ // the class chain; nil when the engine does not declare it.
++int rtVoiceEligibility(lua_State* L)
++{
++    auto* I = impl(L);
++    const double id = lua_tonumber(L, 1);
++    bool enabled = false;
++    if (id > 0 && id <= 9007199254740991.0 && std::floor(id) == id && I->voiceEligibility) {
++        try { enabled = I->voiceEligibility(static_cast<std::int64_t>(id)); }
++        catch (...) { enabled = false; }
++    }
++    lua_pushboolean(L, enabled);
++    return 1;
++}
++
+ int rtPropertyDefault(lua_State* L)
+ {
+     auto* I = impl(L);
+@@ -1864,6 +1878,7 @@
+     lua_pushcfunction(L, rtWarn, "warn"); lua_setglobal(L, "warn");
+     lua_pushcfunction(L, rtRegisterMethods, "__registerMethods"); lua_setglobal(L, "__registerMethods");
+     lua_pushcfunction(L, rtPropertyDefault, "__propertyDefault"); lua_setglobal(L, "__propertyDefault");
++    lua_pushcfunction(L, rtVoiceEligibility, "__voiceEligibility"); lua_setglobal(L, "__voiceEligibility");
+     lua_pushcfunction(L, rtFire, "__fire"); lua_setglobal(L, "__fire");
+     lua_pushcfunction(L, rtRegisterEvents, "__registerEvents"); lua_setglobal(L, "__registerEvents");
+     lua_pushcfunction(L, rtLoadChunk, "__loadChunk"); lua_setglobal(L, "__loadChunk");
+@@ -2303,6 +2318,11 @@
+     std::vector<OutgoingEvent> out;
+     out.swap(impl_->outgoing);
+     return out;
++}
++
++void Runtime::setVoiceEligibility(std::function<bool(std::int64_t)> resolver)
++{
++    impl_->voiceEligibility = std::move(resolver);
+ }
+ 
+ std::uint32_t Runtime::addPlayer(std::int64_t userId, const std::string& name, const std::string& displayName)
+--- a/rcc-src/src/Runtime/Prelude.cpp
++++ b/rcc-src/src/Runtime/Prelude.cpp
+@@ -1176,7 +1176,9 @@
+ 	GetGroupsAsync = function() return {} end,
+ })
+ __registerMethods("VoiceChatService", {
+-	IsVoiceEnabledForUserIdAsync = function() return false end,
++	IsVoiceEnabledForUserIdAsync = function(_, userId)
++        return type(__voiceEligibility) == "function" and __voiceEligibility(userId) == true
++    end,
+ })
+ __registerMethods("TextChatService", {
+ 	CanUserChatAsync = function() return true end,
+--- a/rcc-src/src/Network/GameServer.cpp
++++ b/rcc-src/src/Network/GameServer.cpp
+@@ -553,6 +553,9 @@
+     if (settings_.serverScripts) {
+         // Run the real ServerStarterScript / ServerCoreScripts against the embedded DataModel.
+         runtime_ = std::make_unique<runtime::Runtime>();
++        runtime_->setVoiceEligibility([this](std::int64_t userId) {
++            return voice_ && userId > 0 && voice_->authorized(static_cast<std::uint64_t>(userId));
++        });
+         runtime_->setLog([this](const std::string& level, const std::string& message) {
+             if (level == "debug" && !settings_.diagnostic) return;
+             std::cout << "[server-script " << level << "] " << message << '\n';
+--- a/rcc-src/tests/runtime_regression.cpp
++++ b/rcc-src/tests/runtime_regression.cpp
+@@ -5,6 +5,7 @@
+ #include <cstdlib>
+ #include <iostream>
+ #include <string>
++#include <stdexcept>
+ #include <vector>
+ 
+ using rccthing::runtime::Runtime;
+@@ -46,6 +47,21 @@
+ 
+ int main()
+ {
++    {
++        Runtime rt;
++        const std::string query = "print(game:GetService('VoiceChatService'):IsVoiceEnabledForUserIdAsync(123))";
++        expect(rt, query, "false");
++        bool consent = true;
++        rt.setVoiceEligibility([&](std::int64_t id) { return consent && id == 123; });
++        expect(rt, query, "true");
++        expect(rt, "print(game:GetService('VoiceChatService'):IsVoiceEnabledForUserIdAsync(456))", "false");
++        consent = false;
++        expect(rt, query, "false");
++        rt.setVoiceEligibility([](std::int64_t) -> bool { throw std::runtime_error("unavailable"); });
++        expect(rt, query, "false");
++        rt.setVoiceEligibility({});
++        expect(rt, query, "false");
++    }
+     {
+         Runtime rt;
+         // instances and the tree
+--- a/rcc-src/tests/voice_bridge_driver.cpp
++++ b/rcc-src/tests/voice_bridge_driver.cpp
+@@ -32,6 +32,8 @@
+             std::array<float, 3> at{};
+             in >> at[0] >> at[1] >> at[2];
+             bridge.positions({{connection, at}});
++        } else if (verb == "authorized") {
++            std::cout << "authorized " << (bridge.authorized(std::stoull(connection)) ? "true" : "false") << std::endl;
+         } else if (verb == "drain") {
+             for (const auto& item : bridge.drain()) {
+                 const auto id = static_cast<std::uint16_t>(item.packet[7] | (item.packet[8] << 8));

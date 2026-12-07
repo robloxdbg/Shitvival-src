@@ -1,0 +1,23 @@
+{
+  "source": "pages/archived-static/js/8572bd95fd1c3e96b8ed7e644153460692e84098198b183a1c201a0f1e390bef-GroupDetails.js",
+  "sourceSha256": "46387b309b2fdf73cd52fb169b25839c52f47a34d4486ff7621c1e1ff071447f",
+  "output": "server/src/Rbx.Api/Site/brand/GroupDetails.ryzon.js",
+  "outputSha256": "763e9f55a7b80754b83517e841f03cf97df63bd42f750e0bbd0bf7194df02fa8",
+  "patches": [
+    {
+      "function": "discovery-card w",
+      "old": "t?y.members[a][o]:y.followers[a][o]",
+      "new": "y.members[a][o]"
+    },
+    {
+      "function": "community-header rd",
+      "old": "t?nd.members[o][i]:nd.followers[o][i]",
+      "new": "nd.members[o][i]"
+    },
+    {
+      "function": "membership-list k",
+      "old": "e?U.members[n][i]:U.followers[n][i]",
+      "new": "U.members[n][i]"
+    }
+  ]
+}

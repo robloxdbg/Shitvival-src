@@ -1,0 +1,18 @@
+{
+  "source": "pages/archived-static/js/edb18e0e9db6584e6f19ac8e9aafde8d9ee449143717dbb22477e0bbea22e992-ReactChat.js",
+  "sourceSha256": "b83b1010740ff667af9d57a53a155a5ead77ba8855afda4b2085c04b555cf12c",
+  "output": "server/src/Rbx.Api/Site/brand/ReactChat.ryzon.js",
+  "outputSha256": "79340a0a6cf8c0725c9a2671ac990c156659af12c789452efab784ac805e92e8",
+  "patches": [
+    {
+      "function": "gB",
+      "old": "k=vH(),P=!k.isLoading&&k.conversations.length>0;",
+      "new": "k=vH(),P=!k.isLoading&&null===k.chatDisabledReason&&k.isChatVisible;"
+    },
+    {
+      "function": "typing indicator bubble",
+      "old": "(0,eL.jsx)(\"span\",{className:\"inline-block size-[6px] radius-circle bg-system-neutral\"}),(0,eL.jsx)(\"span\",{className:\"inline-block size-[6px] radius-circle bg-system-neutral\"}),(0,eL.jsx)(\"span\",{className:\"inline-block size-[6px] radius-circle bg-system-neutral\"})",
+      "new": "(0,eL.jsx)(\"span\",{className:\"typing\"})"
+    }
+  ]
+}

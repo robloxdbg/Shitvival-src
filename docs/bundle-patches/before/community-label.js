@@ -1,0 +1,1 @@
+rd=function(e){var t=e.hasSocialModules,n=e.count,r=e.truncatedCount,o=1===n?"singular":"plural",i=e.capitalize?"capitalized":"lowercase",a=(0,(0,l.useTranslation)().translate)(t?nd.members[o][i]:nd.followers[o][i]),c=r||n.toLocaleString();return"".concat(c," ").concat(a)}

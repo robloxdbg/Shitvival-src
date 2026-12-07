@@ -1,0 +1,67 @@
+/* Colours, type and sizes measured from the Creator Dashboard (dark theme). */
+@font-face { font-family: 'Builder Sans'; font-weight: 400; font-display: swap; src: url('https://cdn.foundation.roblox.com/current/fonts/builder-sans/BuilderSans-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Builder Sans'; font-weight: 500; font-display: swap; src: url('https://cdn.foundation.roblox.com/current/fonts/builder-sans/BuilderSans-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'Builder Sans'; font-weight: 600; font-display: swap; src: url('https://cdn.foundation.roblox.com/current/fonts/builder-sans/BuilderSans-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'Builder Sans'; font-weight: 700; font-display: swap; src: url('https://cdn.foundation.roblox.com/current/fonts/builder-sans/BuilderSans-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'Builder Extended'; font-weight: 700; font-display: swap; src: url('https://cdn.foundation.roblox.com/current/fonts/builder-extended/BuilderExtended-Bold.woff2') format('woff2'); }
+
+:root {
+	--bg: #121215;
+	--surface-1: #202227;
+	--surface-2: #272930;
+	--text: #ffffff;
+	--text-1: #f7f7f8;
+	--text-2: #d5d7dd;
+	--text-3: #a4a7ae;
+	--line: rgba(208, 217, 251, 0.12);
+	--line-2: rgba(208, 217, 251, 0.16);
+	--hover: rgba(208, 217, 251, 0.08);
+	--chip: rgba(208, 217, 251, 0.12);
+	--accent: #335fff;
+	--link: #6e8bff;
+	color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--text); font: 400 14px/1.4 'Builder Sans', Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { cursor: default; }
+input, select, textarea { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line-2); border-radius: 8px; padding: 9px 12px; min-height: 40px; }
+select { background: var(--bg); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+::placeholder { color: var(--text-3); }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 24px; line-height: 32px; }
+h3 { font-size: 20px; line-height: 24px; }
+label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+
+.content { padding: 16px 32px 32px; }
+.muted { color: var(--text-2); }
+.error { color: #ff8078; }
+.link { color: var(--link); font-weight: 600; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 7px 12px; border-radius: 8px; font-weight: 700; font-size: 14px; line-height: 16px; background: var(--chip); color: var(--text-1); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.light { background: var(--text-2); color: var(--surface-1); }
+.btn.outline { background: transparent; border: 1px solid var(--line-2); }
+.btn.danger { background: #b4232c; color: #fff; }
+.btn.large { min-height: 40px; padding: 10px 16px; font-size: 16px; }
+.btn.hero { min-height: 50px; padding: 13px 22px; font-size: 16px; }
+.btn:not(:disabled):hover { filter: brightness(1.1); }
+.btn:disabled { opacity: 0.45; }
+
+.pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill { height: 32px; padding: 0 12px; border-radius: 999px; background: var(--chip); color: var(--text-1); font-weight: 600; display: inline-flex; align-items: center; }
+.pill.on { background: #fff; color: var(--surface-1); }
+.badge { display: inline-flex; align-items: center; gap: 6px; background: var(--chip); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; width: fit-content; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, 174px); gap: 24px; }
+.tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tile-img { width: 174px; height: 174px; border-radius: 12px; background: var(--surface-2); object-fit: cover; display: block; }
+.tile-name { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 64px 16px; }
+table { width: 100%; border-collapse: collapse; }
+th { font-weight: 600; text-align: right; padding: 12px 16px; vertical-align: bottom; }
+td { text-align: right; padding: 12px 16px; border-top: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+.table-wrap { overflow-x: auto; }

@@ -1,0 +1,6 @@
+Raw capture (id_) from Arquivo.pt web archive, fetched by the assistant.
+URL: https://www.roblox.com/games/15101393044/PETAL-UPDATE-Dress-To-Impress?appliedFilters=device%253Dcomputer%252Cage%253Dall%252Ccountry%253Dall&discoverPageSessionInfo=8a9c313e-7221-4b5c-87de-038f2012623c&gameSetTargetId=238&gameSetTypeId=23&isAd=false&nativeAdData=&numberOfLoadedTiles=53&page=gamesPage&placeId=15101393044&playContext=gamesPage&position=1&sortPos=1&universeId=5203828273
+Captured: 20250502124307 UTC (newest 2025 capture up to the 2025-06 shell)
+Replay: https://arquivo.pt/wayback/20250502124307id_/https://www.roblox.com/games/15101393044/PETAL-UPDATE-Dress-To-Impress?appliedFilters=device%253Dcomputer%252Cage%253Dall%252Ccountry%253Dall&discoverPageSessionInfo=8a9c313e-7221-4b5c-87de-038f2012623c&gameSetTargetId=238&gameSetTypeId=23&isAd=false&nativeAdData=&numberOfLoadedTiles=53&page=gamesPage&placeId=15101393044&playContext=gamesPage&position=1&sortPos=1&universeId=5203828273
+sha256: d8ae495c26f345b9666c78513dbf8de587bf6e17a0b7587519aece909c184f6a
+Logged-out crawler view. Later 2025 captures (2025-08/09) need newer core bundles (React exports TanstackQuery) than the 2025-06 shell; not used.

@@ -1,0 +1,2311 @@
+From 91d48c965886eae86d3c66323a161a68b6066287 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 12:12:25 +0000
+Subject: [PATCH] Daily Reward block on the Robux page, native notification
+ stream, Boost Plus mark + staff badge glyph font
+
+- Robux page: drop the packages-list DOM hack; daily.js renders a Daily Reward block from the page's own classes
+- Notifications: friend requests as Sendr cards (userThumbnail, Accept/Ignore via action route), native group/message cards with BodyPreview, interacted vs unread tracked separately, settings link flag, update-notification-settings
+- Glyph font (tools/build_glyph_font.py): Boost Plus mark and compact staff badge, behind Features:BoostIcon / Features:StaffBadgeGlyph
+- Rename Booster Plus -> Boost Plus; remove duplicate beacon route that made POSTs 500
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Wp2Bm4DT8NeGJn9CcnzEpi
+---
+ assets/brand-src/boost-plus-icon.png          | Bin 0 -> 63968 bytes
+ .../Rbx.Api/Controllers/CatalogController.cs  |   2 +-
+ .../NotificationsPremiumController.cs         | 197 ++++++++------
+ server/src/Rbx.Api/Data/Entities.cs           |   2 +
+ .../20261202010000_NotificationInteracted.cs  |  10 +
+ server/src/Rbx.Api/Site/BrandController.cs    |  27 +-
+ server/src/Rbx.Api/Site/EconomyController.cs  |   2 +-
+ server/src/Rbx.Api/Site/Live2026Controller.cs |   2 +-
+ server/src/Rbx.Api/Site/MessagesController.cs |   6 +-
+ .../Rbx.Api/Site/Platform2026Controller.cs    |   1 -
+ server/src/Rbx.Api/Site/RyzonStorePage.cs     |  39 +--
+ server/src/Rbx.Api/Site/SiteRewrite.cs        |   2 +-
+ server/src/Rbx.Api/Site/brand/daily.js        | 251 ++++++------------
+ server/src/Rbx.Api/Site/brand/economy.js      |  14 +-
+ .../src/Rbx.Api/Site/brand/ryzon-glyphs.ttf   | Bin 0 -> 2792 bytes
+ .../src/Rbx.Api/Site/brand/ryzon-glyphs.woff2 | Bin 0 -> 1248 bytes
+ .../Rbx.Api/Site/platform-config-2026.json    |   3 +-
+ server/tests/Rbx.Api.Tests/CommerceTests.cs   |  34 ++-
+ tools/build_glyph_font.py                     | 111 ++++++++
+ 19 files changed, 406 insertions(+), 297 deletions(-)
+ create mode 100644 assets/brand-src/boost-plus-icon.png
+ create mode 100644 server/src/Rbx.Api/Data/Migrations/20261202010000_NotificationInteracted.cs
+ create mode 100644 server/src/Rbx.Api/Site/brand/ryzon-glyphs.ttf
+ create mode 100644 server/src/Rbx.Api/Site/brand/ryzon-glyphs.woff2
+ create mode 100644 tools/build_glyph_font.py
+
+diff --git a/assets/brand-src/boost-plus-icon.png b/assets/brand-src/boost-plus-icon.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ffdbd1f1568c8e63f0330c946492bd2fbe3a73f
+GIT binary patch
+literal 63968
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/server/src/Rbx.Api/Controllers/CatalogController.cs b/server/src/Rbx.Api/Controllers/CatalogController.cs
+index 3c4c2ef..38d2ca3 100644
+--- a/server/src/Rbx.Api/Controllers/CatalogController.cs
++++ b/server/src/Rbx.Api/Controllers/CatalogController.cs
+@@ -108,7 +108,7 @@ public class CatalogController(AppDb db) : ControllerBase
+             d["price"] = price; d["lowestPrice"] = price;
+             d["discountInformation"] = new {
+                 originalPrice = original, totalDiscountAmount = original - price,
+-                discounts = new[] { new { discountCampaign = "RobloxPlus", localizedDiscountAttribution = "Booster Plus", robuxDiscountAmount = original - price, robuxDiscountPercentage = discountPercent } }
++                discounts = new[] { new { discountCampaign = "RobloxPlus", localizedDiscountAttribution = "Boost Plus", robuxDiscountAmount = original - price, robuxDiscountPercentage = discountPercent } }
+             };
+         }
+         return d;
+diff --git a/server/src/Rbx.Api/Controllers/NotificationsPremiumController.cs b/server/src/Rbx.Api/Controllers/NotificationsPremiumController.cs
+index 0433d57..48db37b 100644
+--- a/server/src/Rbx.Api/Controllers/NotificationsPremiumController.cs
++++ b/server/src/Rbx.Api/Controllers/NotificationsPremiumController.cs
+@@ -35,6 +35,12 @@ public class NotificationsController(AppDb db) : ControllerBase
+         return new { unreadNotifications = unread, statusMessage = (string?)null };
+     }
+ 
++    /// <summary>
++    /// The stream Roblox's own notification UI reads: a bare array of cards, each with notificationSourceType, eventDate,
++    /// isInteracted, eventCount and metadataCollection (field names as the client bundle reads them). Friend requests,
++    /// accepted friends/groups and messages are the client's native card types, so it draws the avatar, the names, the
++    /// Accept/Decline buttons and the click-through itself; the categories Roblox has no native card for go out as Sendr.
++    /// </summary>
+     [HttpGet("/v2/stream-notifications/get-recent")]
+     [HttpGet("/_h/notifications/v2/stream-notifications/get-recent")]
+     public async Task<object> Recent([FromQuery] int startIndex = 0, [FromQuery] int maxRows = 10, [FromQuery] int? limit = null)
+@@ -43,73 +49,58 @@ public class NotificationsController(AppDb db) : ControllerBase
+         var take = Math.Clamp(limit ?? maxRows, 1, 100);
+         var rows = await db.Notifications.AsNoTracking()
+             .Where(n => n.UserId == me.Id && Renderable.Contains(n.Category))
+-            .OrderByDescending(n => n.Id).Skip(Math.Max(0, startIndex)).Take(take)
++            .OrderByDescending(n => n.Id).Take(300)
+             .Select(n => new
+             {
+-                n.Id, n.Category, n.CreatedAt, n.ReadAt, n.GroupId, n.Amount, n.Detail, n.CatalogItemId,
++                n.Id, n.Category, n.CreatedAt, n.ReadAt, n.InteractedAt, n.GroupId, n.Amount, n.Detail, n.CatalogItemId,
+                 Actor = n.ActorUserId == null ? null : db.Users.Where(u => u.Id == n.ActorUserId)
+                     .Select(u => new { u.Id, u.Username, u.DisplayName }).FirstOrDefault(),
+                 Group = n.GroupId == null ? null : db.Groups.Where(g => g.Id == n.GroupId).Select(g => g.Name).FirstOrDefault(),
+             }).ToListAsync();
+-        return rows.Select(r =>
++        // a friend request that was answered (or withdrawn) is no longer a card
++        var pending = (await db.FriendRequests.AsNoTracking().Where(r => r.ToUserId == me.Id).Select(r => r.FromUserId).ToListAsync()).ToHashSet();
++        rows = rows.Where(r => r.Category != NotificationCategory.FriendRequestReceived || (r.Actor is not null && pending.Contains(r.Actor.Id))).ToList();
++
++        var cards = new List<(DateTime At, object Card)>();
++        // group joins: one card per kind, newest first; the client lists the first names and counts the rest
++        foreach (var g in rows.Where(r => r.Category == NotificationCategory.GroupJoinRequestAccepted).GroupBy(r => r.Category))
+         {
+-            var source = SourceType(r.Category);
+-            var metadata = new Dictionary<string, object?>();
+-            if (r.Actor is not null)
++            var latest = g.OrderByDescending(r => r.Id).ToList();
++            var distinct = latest.GroupBy(r => r.GroupId ?? 0).Select(x => x.First()).ToList();
++            var meta = distinct.Take(3).Select(r => new Dictionary<string, object?> { ["AccepterGroupId"] = r.GroupId, ["AccepterGroupName"] = r.Group ?? "" }).ToList();
++            cards.Add((latest[0].CreatedAt, Native(latest[0].Id, g.Key, latest[0].CreatedAt, latest.All(r => r.InteractedAt != null), distinct.Count, meta)));
++        }
++        foreach (var r in rows.Where(r => r.Category is NotificationCategory.FriendRequestReceived or NotificationCategory.FriendRequestAccepted && r.Actor is not null))
++            cards.Add((r.CreatedAt, Friend(r.Id, r.Category, r.Actor!.Id, r.Actor.DisplayName, r.CreatedAt, r.InteractedAt != null)));
++        foreach (var r in rows.Where(r => r.Category == NotificationCategory.PrivateMessageReceived))
++            cards.Add((r.CreatedAt, Native(r.Id, r.Category, r.CreatedAt, r.InteractedAt != null, 1, [new Dictionary<string, object?>
+             {
+-                if (r.Category == NotificationCategory.FriendRequestReceived)
+-                {
+-                    metadata["SenderUserId"] = r.Actor.Id;
+-                    metadata["SenderUserName"] = r.Actor.Username;
+-                    metadata["SenderDisplayName"] = r.Actor.DisplayName;
+-                }
+-                else
+-                {
+-                    metadata["AccepterUserId"] = r.Actor.Id;
+-                    metadata["AccepterUserName"] = r.Actor.Username;
+-                    metadata["AccepterDisplayName"] = r.Actor.DisplayName;
+-                }
+-            }
++                ["AuthorUserId"] = r.Actor?.Id ?? 1, ["AuthorUserName"] = r.Actor?.Username ?? "Ryzon", ["AuthorDisplayName"] = r.Actor?.DisplayName ?? "Ryzon", ["MessageId"] = r.Amount ?? 0, ["BodyPreview"] = r.Detail,
++            }])));
++        foreach (var r in rows.Where(r => r.Category is NotificationCategory.GroupJoinRequestReceived or NotificationCategory.ItemSold
++                     or NotificationCategory.PremiumStarted or NotificationCategory.PremiumStipend or NotificationCategory.PremiumExpired))
++        {
+             var name = r.Actor?.DisplayName ?? "Ryzon";
+-            if (r.Category == NotificationCategory.PrivateMessageReceived)
+-            {
+-                metadata["AuthorUserId"] = r.Actor?.Id ?? 1;
+-                metadata["AuthorDisplayName"] = name;
+-                metadata["BodyPreview"] = r.Detail;
+-            }
+             var text = r.Category switch
+             {
+-                NotificationCategory.FriendRequestReceived => $"{name} sent you a friend request.",
+-                NotificationCategory.FriendRequestAccepted => $"{name} accepted your friend request.",
+-                NotificationCategory.GroupJoinRequestAccepted => $"Your request to join {r.Group} was accepted.",
+                 NotificationCategory.GroupJoinRequestReceived => $"{name} requested to join {r.Group}.",
+-                NotificationCategory.ItemSold => $"Your item sold for {r.Amount:N0} Ryzon currency.",
++                NotificationCategory.ItemSold => $"Your item sold for {r.Amount:N0} Robux.",
+                 NotificationCategory.PremiumStarted => "Your Plus membership has started.",
+-                NotificationCategory.PremiumStipend => $"You received {r.Amount:N0} from your Plus membership.",
+-                NotificationCategory.PremiumExpired => "Your Plus membership expired. Visit the Robux page to claim your next month.",
+-                _ => "You have a new notification.",
++                NotificationCategory.PremiumStipend => $"You received {r.Amount:N0} Robux from your Plus membership.",
++                _ => "Your Plus membership expired. Visit the Robux page to claim your next month.",
+             };
+-            var target = r.Category is NotificationCategory.FriendRequestReceived or NotificationCategory.FriendRequestAccepted ? "/users/friends#!/friend-requests"
+-                : r.GroupId != null ? $"/communities/{r.GroupId}" : r.CatalogItemId != null ? $"/catalog/{r.CatalogItemId}" : "/upgrades/robux";
+-            if (Request.Path.StartsWithSegments("/_h") && r.Category != NotificationCategory.PrivateMessageReceived)
+-                return SendrNotification(r.Id, source, text, target, r.CreatedAt, r.ReadAt != null, r.Actor?.Id);
+-            if (r.GroupId is not null) metadata["GroupId"] = r.GroupId;
+-            if (r.Group is not null) metadata["GroupName"] = r.Group;
+-            return (object)new Dictionary<string, object?>
+-            {
+-                ["id"] = r.Id,
+-                ["eventDate"] = r.CreatedAt,
+-                ["eventCount"] = 1,
+-                ["isRead"] = r.ReadAt != null,
+-                ["isInteracted"] = r.ReadAt != null,
+-                ["notificationSourceType"] = source,
+-                ["content"] = new Dictionary<string, object?> { ["notificationType"] = source, ["minVersion"] = 0 },
+-                ["metadataCollection"] = new[] { metadata },
+-            };
+-        }).ToList();
++            var target = r.GroupId != null ? $"/communities/{r.GroupId}" : r.CatalogItemId != null ? $"/catalog/{r.CatalogItemId}" : "/upgrades/robux";
++            cards.Add((r.CreatedAt, SendrNotification(r.Id, SourceType(r.Category), text, target, r.CreatedAt, r.InteractedAt != null, r.Actor?.Id)));
++        }
++        return cards.OrderByDescending(c => c.At).Skip(Math.Max(0, startIndex)).Take(take).Select(c => c.Card).ToList();
+     }
+ 
+-    
++    static object Native(long id, NotificationCategory category, DateTime at, bool interacted, int count, List<Dictionary<string, object?>> meta) => new Dictionary<string, object?>
++    {
++        ["id"] = id.ToString(), ["notificationSourceType"] = SourceType(category), ["eventDate"] = at, ["isInteracted"] = interacted,
++        ["eventCount"] = count, ["metadataCollection"] = meta, ["content"] = null,
++    };
++
+     [HttpGet("/v2/stream-notifications/get-latest-game-updates")]
+     [HttpGet("/_h/notifications/v2/stream-notifications/get-latest-game-updates")]
+     public object[] LatestGameUpdates() => [];
+@@ -121,31 +112,34 @@ public class NotificationsController(AppDb db) : ControllerBase
+         var me = HttpContext.RequireUser();
+         if (body.TryGetProperty("eventId", out var id) && long.TryParse(id.ToString(), out var eventId))
+         {
++            // an aggregated card carries its newest row's id: interacting with it settles that kind's earlier rows too
+             var n = await db.Notifications.FirstOrDefaultAsync(x => x.Id == eventId && x.UserId == me.Id);
+-            if (n is not null) { n.ReadAt ??= DateTime.UtcNow; await db.SaveChangesAsync(); }
++            if (n is not null)
++            {
++                var now = DateTime.UtcNow;
++                if (n.Category is NotificationCategory.FriendRequestAccepted or NotificationCategory.GroupJoinRequestAccepted)
++                    await db.Notifications.Where(x => x.UserId == me.Id && x.Category == n.Category && x.InteractedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.InteractedAt, now).SetProperty(x => x.ReadAt, x => x.ReadAt ?? now));
++                else { n.InteractedAt ??= now; n.ReadAt ??= now; await db.SaveChangesAsync(); }
++            }
+         }
+         return new { statusMessage = "Success" };
+     }
+ 
++    /// <summary>Per-kind switches in the stream's settings: accepted and not stored (every kind stays on).</summary>
++    [HttpPost("/v2/notifications/update-notification-settings")]
++    [HttpPost("/_h/notifications/v2/notifications/update-notification-settings")]
++    public object UpdateSettings() { HttpContext.RequireUser(); return new { }; }
++
+     [HttpPost("/v2/stream-notifications/clear-unread")]
+     [HttpPost("/_h/notifications/v2/stream-notifications/clear-unread")]
+     public async Task<object> ClearUnread()
+     {
+         var me = HttpContext.RequireUser();
+         var n = await db.Notifications.Where(x => x.UserId == me.Id && x.ReadAt == null && Renderable.Contains(x.Category))
+-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReadAt, DateTime.UtcNow));
++            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReadAt, DateTime.UtcNow)); // opening the bell clears the count only; cards stay un-interacted
+         return new { statusMessage = "Success", marked = n };
+     }
+ 
+-    [HttpPost("/_h/notifications/v2/stream-notifications/action/{id:long}/Read")]
+-    public async Task<object> ReadSendr(long id)
+-    {
+-        var me = HttpContext.RequireUser();
+-        var n = await db.Notifications.SingleOrDefaultAsync(n => n.Id == id && n.UserId == me.Id) ?? throw ApiException.NotFound("Notification not found.");
+-        n.ReadAt ??= DateTime.UtcNow; await db.SaveChangesAsync();
+-        return new { };
+-    }
+-
+     [HttpPost("/v2/stream-notifications/{id:long}/read")]
+     [HttpPost("/_h/notifications/v2/stream-notifications/{id:long}/read")]
+     public async Task<object> MarkRead(long id)
+@@ -158,26 +152,75 @@ public class NotificationsController(AppDb db) : ControllerBase
+         return new { id = n.Id, isRead = true };
+     }
+ 
+-    // Sendr's Default layout and visual-item envelope are captured from the current Roblox client.
++    // ---- Sendr: the envelope the 2026 stream draws (states -> visualItems thumbnail/textBody/button, actions deeplink/notificationAPI) ----
++    static object Act(string type, string? path = null, string next = "", string fallback = "default") => new { actionType = type, path, nextState = next, fallbackState = fallback };
++    static object Thumb(long userId) => new { visualItemType = "Thumbnail", id = userId.ToString(), idType = "userThumbnail" };
++    static object Text(string text, params object[] actions) => new { visualItemType = "TextBody", label = new { text, styledElements = Array.Empty<object>() }, actions };
++    static object Btn(string text, string style, params object[] actions) => new { visualItemType = "Button", label = new { text }, buttonStyle = style, actions };
++    static object State(object[] thumb, object[] text, object[] buttons) => new { layoutKey = "Default", visualItems = new { thumbnail = thumb, textBody = text, button = buttons, metaAction = Array.Empty<object>() } };
++    static object Content(string type, string current, Dictionary<string, object> states, long id) => new
++    {
++        notificationType = type, currentState = current, minVersion = "1.0", timeBeforeRefresh = "60", states, clientEventsPayload = new { }, bundleKey = $"ryzon-{id}",
++    };
++
++    /// <summary>Friend request cards: Accept/Ignore call back into the action route below and swap the card to its result state.</summary>
++    static object Friend(long id, NotificationCategory c, long userId, string name, DateTime at, bool interacted, string current = "default")
++    {
++        var profile = Act("deeplink", $"/users/{userId}/profile");
++        var states = new Dictionary<string, object>();
++        string type;
++        if (c == NotificationCategory.FriendRequestReceived)
++        {
++            type = "FriendRequestReceived";
++            states["default"] = State([Thumb(userId)], [Text($"{name} sent you a friend request.", Act("notificationAPI", "Read"), profile)],
++                [Btn("Accept", "Primary", Act("notificationAPI", "Accept", "accepted", "default")), Btn("Ignore", "Secondary", Act("notificationAPI", "Ignore", "ignored", "default"))]);
++            states["accepted"] = State([Thumb(userId)], [Text($"You are now friends with {name}.", profile)], [Btn("Chat", "Primary", Act("deeplink", $"/users/{userId}/profile"))]);
++            states["ignored"] = State([Thumb(userId)], [Text($"You ignored {name}'s friend request.")], []);
++        }
++        else
++        {
++            type = "FriendRequestAccepted";
++            states["default"] = State([Thumb(userId)], [Text($"{name} accepted your friend request.", Act("notificationAPI", "Read"), profile)], []);
++        }
++        return new
++        {
++            id = id.ToString(), notificationSourceType = "Sendr", eventDate = at, timestamp = at, isInteracted = interacted, eventCount = 1,
++            metadataCollection = (object?)null, content = Content(type, current, states, id),
++        };
++    }
++
+     static object SendrNotification(long id, string type, string text, string path, DateTime created, bool read, long? actor)
+     {
+-        var actions = new[] { new { actionType = "notificationAPI", path = "Read", nextState = "", fallbackState = "default" }, new { actionType = "deeplink", path, nextState = "", fallbackState = "default" } };
+-        return new {
+-            id = id.ToString(), notificationSourceType = "Sendr", eventDate = created, timestamp = created,
+-            isInteracted = read, eventCount = 1, metadataCollection = (object?)null,
+-            content = new {
+-                notificationType = type, currentState = "default", minVersion = "1.0", timeBeforeRefresh = "60",
+-                states = new Dictionary<string, object> { ["default"] = new {
+-                    layoutKey = "Default", visualItems = new {
+-                        textBody = new[] { new { visualItemType = "TextBody", label = new { text, styledElements = Array.Empty<object>() }, actions } },
+-                        button = Array.Empty<object>(), metaAction = Array.Empty<object>(),
+-                        thumbnail = actor is null ? Array.Empty<object>() : new object[] { new { visualItemType = "Thumbnail", id = actor.ToString(), idType = "avatarHeadshot" } }
+-                    }
+-                } }, clientEventsPayload = new { }, bundleKey = $"ryzon-{id}"
+-            }
++        var actions = new[] { Act("notificationAPI", "Read"), Act("deeplink", path) };
++        var states = new Dictionary<string, object> { ["default"] = State(actor is null ? [] : [Thumb(actor.Value)], [Text(text, actions)], []) };
++        return new
++        {
++            id = id.ToString(), notificationSourceType = "Sendr", eventDate = created, timestamp = created, isInteracted = read, eventCount = 1,
++            metadataCollection = (object?)null, content = Content(type, "default", states, id),
+         };
+     }
+ 
++    /// <summary>
++    /// A Sendr card's server-side action (<c>POST …/action/{id}/{path}</c>): Read marks it interacted, Accept/Ignore answer
++    /// the friend request. The response's <c>content</c> replaces the card, so it is sent back in its result state.
++    /// </summary>
++    [HttpPost("/v2/stream-notifications/action/{id:long}/{verb}")]
++    [HttpPost("/_h/notifications/v2/stream-notifications/action/{id:long}/{verb}")]
++    public async Task<object> Action(long id, string verb)
++    {
++        var me = HttpContext.RequireUser();
++        var n = await db.Notifications.SingleOrDefaultAsync(x => x.Id == id && x.UserId == me.Id) ?? throw ApiException.NotFound("Notification not found.");
++        n.ReadAt ??= DateTime.UtcNow; n.InteractedAt ??= DateTime.UtcNow;
++        await db.SaveChangesAsync();
++        if (n.Category != NotificationCategory.FriendRequestReceived || n.ActorUserId is not { } from || verb is not ("Accept" or "Ignore")) return new { };
++        var friends = Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<FriendsController>(HttpContext.RequestServices);
++        friends.ControllerContext = ControllerContext;
++        if (verb == "Accept") await friends.Accept(from); else await friends.Decline(from);
++        var u = await db.Users.AsNoTracking().Where(x => x.Id == from).Select(x => x.DisplayName).SingleAsync();
++        var card = (dynamic)Friend(n.Id, n.Category, from, u, n.CreatedAt, true, verb == "Accept" ? "accepted" : "ignored");
++        return new { content = card.content };
++    }
++
+     private static string SourceType(NotificationCategory c) => c switch
+     {
+         NotificationCategory.FriendRequestReceived => "FriendRequestReceived",
+diff --git a/server/src/Rbx.Api/Data/Entities.cs b/server/src/Rbx.Api/Data/Entities.cs
+index 094dc97..4e1d5a9 100644
+--- a/server/src/Rbx.Api/Data/Entities.cs
++++ b/server/src/Rbx.Api/Data/Entities.cs
+@@ -316,6 +316,8 @@ public class Notification
+     public long? Amount { get; set; }
+     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+     public DateTime? ReadAt { get; set; }
++    /// <summary>Set when the notification was opened (the stream's own "interacted" flag, apart from the unread bell count).</summary>
++    public DateTime? InteractedAt { get; set; }
+ }
+ 
+ 
+diff --git a/server/src/Rbx.Api/Data/Migrations/20261202010000_NotificationInteracted.cs b/server/src/Rbx.Api/Data/Migrations/20261202010000_NotificationInteracted.cs
+new file mode 100644
+index 0000000..ea4b820
+--- /dev/null
++++ b/server/src/Rbx.Api/Data/Migrations/20261202010000_NotificationInteracted.cs
+@@ -0,0 +1,10 @@
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Migrations;
++namespace Rbx.Api.Data.Migrations;
++[DbContext(typeof(AppDb))]
++[Migration("20261202010000_NotificationInteracted")]
++public class NotificationInteracted : Migration
++{
++    protected override void Up(MigrationBuilder m) => m.Sql("ALTER TABLE notifications ADD COLUMN \"InteractedAt\" timestamp with time zone NULL; UPDATE notifications SET \"InteractedAt\" = \"ReadAt\" WHERE \"ReadAt\" IS NOT NULL;");
++    protected override void Down(MigrationBuilder m) => m.DropColumn("InteractedAt", "notifications");
++}
+diff --git a/server/src/Rbx.Api/Site/BrandController.cs b/server/src/Rbx.Api/Site/BrandController.cs
+index 7d93fc0..0282cee 100644
+--- a/server/src/Rbx.Api/Site/BrandController.cs
++++ b/server/src/Rbx.Api/Site/BrandController.cs
+@@ -6,7 +6,7 @@ namespace Rbx.Api.Site;
+ 
+ [ApiController]
+ [AllowModeratedAccount]
+-public class BrandController : ControllerBase
++public class BrandController(IConfiguration cfg) : ControllerBase
+ {
+     static readonly Dictionary<string, string> Files = new(StringComparer.Ordinal)
+     {
+@@ -15,7 +15,7 @@ public class BrandController : ControllerBase
+         ["wordmark.png"] = "image/png", ["mark.png"] = "image/png", ["icon.png"] = "image/png", ["favicon.png"] = "image/png",
+         ["system-mark-black.png"] = "image/png", ["system-mark-white.png"] = "image/png",
+         ["economy.js"] = "text/javascript; charset=utf-8", ["daily.js"] = "text/javascript; charset=utf-8", ["economy.css"] = "text/css; charset=utf-8", ["discord.svg"] = "image/svg+xml", ["discord.js"] = "text/javascript; charset=utf-8", ["discord.css"] = "text/css; charset=utf-8",
+-        ["ryzon-icons.woff2"] = "font/woff2", ["ryzon-icons.ttf"] = "font/ttf", ["brand.css"] = "text/css; charset=utf-8",
++        ["ryzon-icons.woff2"] = "font/woff2", ["ryzon-icons.ttf"] = "font/ttf", ["ryzon-glyphs.woff2"] = "font/woff2", ["ryzon-glyphs.ttf"] = "font/ttf", ["brand.css"] = "text/css; charset=utf-8",
+     };
+ 
+     [HttpGet("/brand/{name}")]
+@@ -25,6 +25,29 @@ public class BrandController : ControllerBase
+         Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+         var path = Path.Combine(AppContext.BaseDirectory, "Site", "brand", name);
+         if (name is "GroupDetails.ryzon.js" or "ReactChat.ryzon.js") return Content(SiteRewrite.Text(System.IO.File.ReadAllText(path)), type);
++        if (name == "brand.css") return Content(System.IO.File.ReadAllText(path) + "\n" + GlyphCss(), type);
+         return PhysicalFile(path, type);
+     }
++
++    /// <summary>Feature flags for the glyph font (Features:* in appsettings or env, e.g. Features__BoostIcon=false), as the page scripts read them.</summary>
++    [HttpGet("/brand/flags.json")]
++    public object Flags() => new { boostIcon = BoostIcon, staffBadgeGlyph = StaffBadgeGlyph };
++
++    bool BoostIcon => cfg.GetValue("Features:BoostIcon", true);
++    bool StaffBadgeGlyph => cfg.GetValue("Features:StaffBadgeGlyph", true);
++
++    /// <summary>
++    /// Rules for ryzon-glyphs (tools/build_glyph_font.py). The staff badge flag swaps the profile header's 24px masked image for the
++    /// compact glyph; the boost flag turns on the Boost Plus mark (<c>.rz-boost</c>) wherever the pages place it.
++    /// </summary>
++    string GlyphCss()
++    {
++        var css = "@font-face{font-family:'RyzonGlyphs';src:url('/brand/ryzon-glyphs.woff2') format('woff2'),url('/brand/ryzon-glyphs.ttf') format('truetype');font-display:block}\n";
++        if (BoostIcon)
++            css += ".rz-boost{display:inline-block;font-family:'RyzonGlyphs'!important;font-style:normal;font-weight:400;line-height:1;width:1em;height:1em;vertical-align:-.15em}.rz-boost::before{content:'\\e000'}\n";
++        if (StaffBadgeGlyph)
++            css += ".icon-filled-tilt,.icon-regular-tilt{-webkit-mask:none!important;mask:none!important;background:none!important;--svg:none!important;display:inline-block;width:18px!important;height:18px!important;"
++                + "font-family:'RyzonGlyphs'!important;font-size:18px;line-height:18px;text-align:center;color:currentColor}.icon-filled-tilt::before,.icon-regular-tilt::before{content:'\\e001'}\n";
++        return css;
++    }
+ }
+diff --git a/server/src/Rbx.Api/Site/EconomyController.cs b/server/src/Rbx.Api/Site/EconomyController.cs
+index 2425a68..358b717 100644
+--- a/server/src/Rbx.Api/Site/EconomyController.cs
++++ b/server/src/Rbx.Api/Site/EconomyController.cs
+@@ -67,7 +67,7 @@ public class EconomyController(AppDb db, IConfiguration cfg) : ControllerBase
+         m.Tier = tier; m.StartedAt = a.PlusPeriodStart.Value; m.CurrentPeriodStart = a.PlusPeriodStart.Value;
+         m.ExpiresAt = a.PlusPeriodStart.Value.AddMonths(1); m.LastStipendPeriodStart = a.PlusPeriodStart; m.RenewalEnabled = false;
+         await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.Robux, u => u.Robux + amount));
+-        db.Transactions.Add(new Transaction { UserId = id, Kind = TransactionKind.PremiumStipend, Amount = amount, Description = tier == 2000 ? "Booster Plus monthly reward" : "Ryzon Plus monthly reward" });
++        db.Transactions.Add(new Transaction { UserId = id, Kind = TransactionKind.PremiumStipend, Amount = amount, Description = tier == 2000 ? "Boost Plus monthly reward" : "Ryzon Plus monthly reward" });
+         MessagesController.Send(db, id, "Your Plus reward", $"You received {amount:N0} Ryzon currency. Your next monthly claim is available {m.ExpiresAt:yyyy-MM-dd} UTC.");
+         await db.SaveChangesAsync(); await tx.CommitAsync(); return new { amount, tier, expiresAt = m.ExpiresAt };
+     }
+diff --git a/server/src/Rbx.Api/Site/Live2026Controller.cs b/server/src/Rbx.Api/Site/Live2026Controller.cs
+index 5a6c7f1..d3b564c 100644
+--- a/server/src/Rbx.Api/Site/Live2026Controller.cs
++++ b/server/src/Rbx.Api/Site/Live2026Controller.cs
+@@ -323,7 +323,7 @@ public partial class Live2026Controller(AppDb db, SiteShell shell, IConfiguratio
+         if (!cfg.GetValue("Store:Rewrite", true)) return Task.FromResult(html);
+         var page = RyzonStorePage.Rewrite(html, true);
+         if (!page.Contains("/brand/daily.js"))
+-            page = page.Replace("</body>", "<script src=\"/brand/daily.js?v=1\" defer></script>\n</body>");
++            page = page.Replace("</body>", "<script src=\"/brand/daily.js?v=2\" defer></script>\n</body>");
+         return Task.FromResult(page);
+     }
+     [HttpGet("/upgrades/robux", Order = -1)] [HttpGet("/robux", Order = -1)] [HttpGet("/upgrades/robux.aspx", Order = -1)]
+diff --git a/server/src/Rbx.Api/Site/MessagesController.cs b/server/src/Rbx.Api/Site/MessagesController.cs
+index 2e2b907..555a0fb 100644
+--- a/server/src/Rbx.Api/Site/MessagesController.cs
++++ b/server/src/Rbx.Api/Site/MessagesController.cs
+@@ -144,8 +144,10 @@ public class MessagesController(AppDb db, Rbx.Api.Notifications.NotificationServ
+             var quoted = body + "\n\n-------------------\n" + previous.Body;
+             body = quoted.Length <= MaxBody * 2 ? quoted : quoted[..(MaxBody * 2)];
+         }
+-        db.SystemMessages.Add(new SystemMessage { UserId = recipient, SenderId = me.Id, Subject = subject, Body = body });
+-        notes.Add(recipient, NotificationCategory.PrivateMessageReceived, me.Id, detail: body[..Math.Min(body.Length, 160)]);
++        var sent = new SystemMessage { UserId = recipient, SenderId = me.Id, Subject = subject, Body = body };
++        db.SystemMessages.Add(sent);
++        await db.SaveChangesAsync();
++        notes.Add(recipient, NotificationCategory.PrivateMessageReceived, me.Id, amount: sent.Id, detail: body[..Math.Min(body.Length, 160)]); // Amount carries the message id for the card's link
+         await db.SaveChangesAsync();
+         await realtime.PublishAsync([recipient], "PrivateMessages", _ => new Dictionary<string, object?> { ["Type"] = "NewMessage" });
+         return new { success = true, shortMessage = "Success", message = "Successfully sent message." };
+diff --git a/server/src/Rbx.Api/Site/Platform2026Controller.cs b/server/src/Rbx.Api/Site/Platform2026Controller.cs
+index 7de817c..35c97b3 100644
+--- a/server/src/Rbx.Api/Site/Platform2026Controller.cs
++++ b/server/src/Rbx.Api/Site/Platform2026Controller.cs
+@@ -27,7 +27,6 @@ public class Platform2026Controller : ControllerBase
+     [HttpGet("/_h/apis/realtime-replay-api/v1/config")] public object Replay() => new { namespaces = new { } };
+     [HttpGet("/_h/metrics/v1/games/report-event")] public IActionResult ReportEvent() => NoContent();
+     [HttpGet("/_h/apis/beacon-api/v1/measurements")] public IActionResult Beacon() => NoContent();
+-    [HttpPost("/_h/apis/beacon-api/v1/measurements")] public IActionResult BeaconPost() => NoContent();
+     [HttpGet("/_h/apis/platform-chat-api/v1/get-chat-moderation-statuses")] public object ChatModeration() => new { };
+     [HttpGet("/_h/apis/payments-gateway/v1/user-settings-address")] public object BillingAddress() => new { };
+     [HttpGet("/_h/apis/upsellCard/type")] public IActionResult Upsell() => Recorded("/upsellCard/type");
+diff --git a/server/src/Rbx.Api/Site/RyzonStorePage.cs b/server/src/Rbx.Api/Site/RyzonStorePage.cs
+index e95eaa0..9554e6b 100644
+--- a/server/src/Rbx.Api/Site/RyzonStorePage.cs
++++ b/server/src/Rbx.Api/Site/RyzonStorePage.cs
+@@ -31,8 +31,8 @@ public static partial class RyzonStorePage
+ 
+             switch (section["sectionType"]?.GetValue<string>())
+             {
+-                case "PAYMENTS_PRODUCT_SECTION_TYPE_PRODUCTS_LIST":
+-                    ReplacePackagesWithStreak(section);
++                case "PAYMENTS_PRODUCT_SECTION_TYPE_PRODUCTS_LIST": // no priced packages: the daily reward block (brand/daily.js) takes their place
++                    section["products"] = new JsonArray();
+                     break;
+                 case "PAYMENTS_PRODUCT_SECTION_TYPE_SUBSCRIPTION_V2":
+                     DropPlusTiers(section);
+@@ -58,39 +58,4 @@ public static partial class RyzonStorePage
+             if (tiers[i]?["subscriptionProductId"]?.GetValue<string>() is { } id && RetiredPlusTiers.Contains(id))
+                 tiers.RemoveAt(i);
+     }
+-
+-    /// <summary>Seven reward rows in place of the priced packages, labelled by day.</summary>
+-    static void ReplacePackagesWithStreak(JsonObject section)
+-    {
+-        if (section["products"] is not JsonArray products
+-            || products.OfType<JsonObject>().FirstOrDefault() is not { } template)
+-            return;
+-
+-        var rows = new JsonArray();
+-        for (var day = 0; day < EconomyController.DailyRewards.Length; day++)
+-        {
+-            var row = (JsonObject)template.DeepClone();
+-            row["robuxAmount"] = EconomyController.DailyRewards[day].ToString(System.Globalization.CultureInfo.InvariantCulture);
+-            row["providerProductId"] = "Ryzon_Day" + (day + 1);
+-            row["defaultDisplayName"] = "Day " + (day + 1);
+-
+-            // Struck "was" price and the "+N more" badge are driven by these two fields.
+-            row.Remove("nonPromotionalPlatformRobuxAmount");
+-            row.Remove("bonusRobuxAmount");
+-
+-            if (row["price"] is JsonObject price)
+-            {
+-                price["currencySymbol"] = "Day ";
+-                if (price["amount"] is JsonObject amount)
+-                {
+-                    amount["units"] = (day + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+-                    amount["nanos"] = 0;
+-                }
+-            }
+-
+-            rows.Add(row);
+-        }
+-
+-        section["products"] = rows;
+-    }
+ }
+diff --git a/server/src/Rbx.Api/Site/SiteRewrite.cs b/server/src/Rbx.Api/Site/SiteRewrite.cs
+index d8d5251..482908b 100644
+--- a/server/src/Rbx.Api/Site/SiteRewrite.cs
++++ b/server/src/Rbx.Api/Site/SiteRewrite.cs
+@@ -70,7 +70,7 @@ public static partial class SiteRewrite
+         // Keep its existing theme selection and substitute only the icon assets.
+         s = s.Replace("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI1NiIgZmlsbD0ibm9uZSIgdmlld0JveD0iMCAwIDU2IDU2Ij48cGF0aCBmaWxsPSIjMzkzYjNkIiBkPSJNMTEuNjc2IDAgMCA0NC4xNjYgNDMuNTc3IDU2bDExLjY3Ni00NC4xNjZ6bTIwLjQwOSAzNS44MjctMTIuMTc3LTMuMzA4IDMuMjY0LTEyLjM0MiAxMi4xODIgMy4zMDh6Ii8+PC9zdmc+", "/brand/system-mark-black.png");
+         s = s.Replace("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI1NiIgZmlsbD0ibm9uZSIgdmlld0JveD0iMCAwIDU2IDU2Ij48cGF0aCBmaWxsPSIjZmZmIiBkPSJNMTEuNjc2IDAgMCA0NC4xNjYgNDMuNTc3IDU2bDExLjY3Ni00NC4xNjZ6bTIwLjQwOSAzNS44MjctMTIuMTc3LTMuMzA4IDMuMjY0LTEyLjM0MiAxMi4xODIgMy4zMDh6Ii8+PC9zdmc+", "/brand/system-mark-white.png");
+-        s = s.Replace("I=_>0?\"Plus \".concat(String(_)):\"Roblox Plus\"", "I=_===2000?\"Booster Plus\":\"Ryzon Plus\"");
++        s = s.Replace("I=_>0?\"Plus \".concat(String(_)):\"Roblox Plus\"", "I=_===2000?\"Boost Plus\":\"Ryzon Plus\"");
+         s = s.Replace("p=a>0?E6:E5", "p=a===2000?[E5[0],E6[1]]:[E6[1]]");
+         s = s.Replace("L=A?p(\"Action.TryItForFree\"):p(\"Action.PricePerMonth\",{price:k,periodType:Sr(a.periodType)})", "L=\"Claim monthly reward\"");
+         s = s.Replace("New on Roblox", "New on Ryzon");
+diff --git a/server/src/Rbx.Api/Site/brand/daily.js b/server/src/Rbx.Api/Site/brand/daily.js
+index cd72c13..b1f2bf3 100644
+--- a/server/src/Rbx.Api/Site/brand/daily.js
++++ b/server/src/Rbx.Api/Site/brand/daily.js
+@@ -1,185 +1,102 @@
++/* Daily Reward block for the Robux page. Plain DOM built from the page's own utility classes, fonts and icons, so it
++   follows the light/dark theme; the React tree is not touched, and the block is put back if a re-render drops it. */
+ (function () {
+-  var D = document;
+-  var AMOUNTS = [30, 45, 60, 75, 90, 120, 180];
+-  var status = null;
+-
+-  function label(offset) {
+-    if (offset === 0) return 'Today';
+-    if (offset === 1) return 'Tomorrow';
+-    return 'In ' + offset + ' days';
+-  }
+-
+-  function buttonsIn(node) {
+-    return node.querySelectorAll('button, a[href*="paymentmethods"], a[href*="purchase"]');
+-  }
+-
+-  function priceButtons() {
+-    var out = [];
+-    var all = buttonsIn(D);
+-    for (var i = 0; i < all.length && out.length < AMOUNTS.length; i++) {
+-      if (/^\s*\$\s?[\d.,]+\s*$/.test(all[i].textContent)) out.push(all[i]);
+-    }
+-    return out;
+-  }
+-
+-  // Walk up while the ancestor still holds exactly one action button; the first
+-  // ancestor holding two is the list, so the row is the level below it.
+-  function rowOf(btn) {
+-    var row = btn;
+-    while (row.parentElement) {
+-      var parent = row.parentElement;
+-      if (buttonsIn(parent).length > 1) return row;
+-      row = parent;
+-    }
+-    return row;
++  var D = document, status = null, tick = null;
++  var fmt = function (n) { return Number(n).toLocaleString(); };
++  var el = function (tag, cls, text) { var e = D.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
++
++  function css() {
++    if (D.getElementById('ryzon-daily-css')) return;
++    var s = el('style'); s.id = 'ryzon-daily-css';
++    s.textContent = [
++      '.ryzon-daily-list{width:100%;display:flex;flex-direction:column}',
++      '.ryzon-daily-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;min-height:56px}',
++      '.ryzon-daily-row+.ryzon-daily-row{margin-top:2px}',
++      '.ryzon-daily-row.today{box-shadow:inset 0 0 0 1px var(--color-extended-blue-700,#335fff)}',
++      '.ryzon-daily-amt{display:flex;align-items:center;gap:6px;min-width:120px;flex:1}',
++      '.ryzon-daily-chip{font-size:12px;font-weight:600;line-height:18px;padding:1px 8px;border-radius:6px;background:var(--color-extended-black-05,rgba(0,0,0,.05))}',
++      '.dark-theme .ryzon-daily-chip,.ryzon-daily.dark .ryzon-daily-chip{background:rgba(255,255,255,.1)}',
++      '.ryzon-daily-state{min-width:124px;height:40px;padding:0 16px;border:0;border-radius:8px;font:inherit;font-size:14px;font-weight:600;text-align:center;cursor:default;',
++      'background:var(--color-extended-black-05,rgba(0,0,0,.05));color:inherit;opacity:.7}',
++      '.dark-theme .ryzon-daily-state{background:rgba(255,255,255,.1)}',
++      '.ryzon-daily-state.go{background:var(--color-extended-blue-700,#335fff);color:#fff;opacity:1;cursor:pointer}',
++      '.ryzon-daily-state.go:hover{filter:brightness(1.08)}.ryzon-daily-state.done{opacity:.55}',
++      '.ryzon-daily-note{font-size:12px;opacity:.7;margin-top:4px}',
++      '@media (max-width:520px){.ryzon-daily-amt{min-width:0}.ryzon-daily-state{min-width:96px}}'
++    ].join('');
++    D.head.appendChild(s);
+   }
+ 
+-  // Hide an element, and its wrapper too when the wrapper exists only to hold it
+-  // (the "+N more" pill renders as a padded box around the text).
+-  function hideLeaf(el, row) {
+-    var target = el;
+-    var parent = el.parentElement;
+-    if (parent && parent !== row && parent.textContent.trim() === el.textContent.trim()) {
+-      target = parent;
+-    }
+-    target.style.display = 'none';
++  function rel(i) {
++    var off = i - (status.day - 1);
++    if (off < 0 || (off === 0 && status.claimed)) return { t: 'Claimed', c: 'done' };
++    if (off === 0) return { t: 'Claim', c: 'go', today: true };
++    return { t: off === 1 ? 'Tomorrow' : 'In ' + off + ' days', c: '' };
+   }
+ 
+-  // Only two leftovers need removing from a captured package row: the struck-through
+-  // "was" price and the "+N more" bonus pill. Everything else stays as rendered.
+-  function tidyRow(btn) {
+-    var row = rowOf(btn);
+-    if (!row || row === btn) return;
+-
+-    Array.prototype.forEach.call(row.querySelectorAll('*'), function (el) {
+-      if (el.children.length) return;
+-      var text = el.textContent.trim();
+-      if (!text) return;
+-      if (/^\+\s?[\d,]+\s*more$/i.test(text) || /^[\d,]{4,}$/.test(text)) hideLeaf(el, row);
++  function build() {
++    var root = el('div', 'ryzon-daily self-stretch flex flex-col items-start gap-medium');
++    root.id = 'ryzon-daily';
++    var head = el('div', 'buy-robux-section-header self-stretch flex flex-row items-start text-heading-small medium:text-heading-large');
++    var hrow = el('div', 'flex flex-row width-full justify-between items-center');
++    hrow.appendChild(el('span', '', 'Daily Reward'));
++    hrow.appendChild(el('span', 'text-label-medium', 'Day ' + status.day + ' of ' + status.rewards.length));
++    head.appendChild(hrow); root.appendChild(head);
++    var card = el('div', 'radius-large padding-small bg-surface-100 width-full');
++    var list = el('div', 'ryzon-daily-list');
++    status.rewards.forEach(function (amount, i) {
++      var r = rel(i), row = el('div', 'ryzon-daily-row' + (i === status.day - 1 ? ' today' : ''));
++      var amt = el('div', 'ryzon-daily-amt');
++      amt.appendChild(el('span', 'grow-0 shrink-0 basis-auto icon icon-filled-robux size-[var(--icon-size-large)]'));
++      amt.appendChild(el('span', 'font-builder-extended text-title-large', fmt(amount)));
++      row.appendChild(amt);
++      row.appendChild(el('span', 'ryzon-daily-chip', i === status.day - 1 ? 'Today' : 'Day ' + (i + 1)));
++      var b = el('button', 'ryzon-daily-state ' + r.c, r.t); b.type = 'button';
++      if (r.today) b.addEventListener('click', function () { claim(b); });
++      else b.disabled = true;
++      row.appendChild(b); list.appendChild(row);
+     });
+-
+-    Array.prototype.forEach.call(row.querySelectorAll('s, del'), function (el) {
+-      hideLeaf(el, row);
+-    });
+-  }
+-
+-  // The payload renders "Day N" itself; only its colour is adjusted.
+-  function styleDayChips() {
+-    var all = D.querySelectorAll('span, div, b, strong');
+-    for (var i = 0; i < all.length; i++) {
+-      var el = all[i];
+-      if (el.children.length) continue;
+-      if (!/^Day \d+$/.test(el.textContent.trim())) continue;
+-      if (el.dataset.ryzonChip === '1') continue;
+-      el.dataset.ryzonChip = '1';
+-      el.style.cssText = 'display:inline-block;padding:2px 8px;border-radius:6px;'
+-        + 'background:#262b33;color:#f5f6f8;font-size:12px;font-weight:600;'
+-        + 'line-height:18px;white-space:nowrap;';
+-    }
+-  }
+-
+-  // The bundle renders no label slot for a zero-priced row, so the day chip is added here.
+-  function ensurePill(btn, text) {
+-    var row = rowOf(btn);
+-    if (!row || row === btn) return;
+-    var pill = row.querySelector('.ryzon-day-pill');
+-    if (!pill) {
+-      pill = D.createElement('span');
+-      pill.className = 'ryzon-day-pill';
+-      pill.style.cssText = 'display:inline-block;margin-left:28px;padding:2px 8px;'
+-        + 'border-radius:6px;background:#262b33;color:#f5f6f8;font-size:12px;'
+-        + 'font-weight:600;line-height:18px;white-space:nowrap;vertical-align:middle;';
+-      row.insertBefore(pill, row.children.length > 1 ? row.children[1] : null);
+-    }
+-    if (pill.textContent !== text) pill.textContent = text;
+-  }
+-
+-  function renameHeading() {
+-    var all = D.querySelectorAll('h1, h2, h3, h4, div, span');
+-    for (var i = 0; i < all.length; i++) {
+-      if (all[i].childElementCount === 0 && all[i].textContent.trim() === 'Robux packages') {
+-        all[i].textContent = 'Daily Reward';
+-      }
+-    }
++    card.appendChild(list); root.appendChild(card);
++    root.appendChild(el('div', 'ryzon-daily-note text-label-small',
++      'Each day in a row pays more, up to ' + fmt(status.rewards[status.rewards.length - 1]) + ' on Day ' + status.rewards.length +
++      ', then it goes back to Day 1. Missing a day starts it over. Days start at midnight UTC.'));
++    return root;
+   }
+ 
+-  function paint() {
++  function mount() {
+     if (!status) return;
+-    var amounts = status.rewards && status.rewards.length ? status.rewards : AMOUNTS;
+-    var buttons = priceButtons();
+-
+-    buttons.forEach(function (el, i) {
+-      var offset = i - (status.day - 1);
+-      var ready = offset === 0 && status.canClaim;
+-
+-      el.setAttribute('data-ryzon-day', String(i));
+-
+-      el.textContent = offset === 0 ? (ready ? 'Claim ' + amounts[i] : 'Claimed') : label(offset);
+-      el.removeAttribute('href');
+-      el.style.cursor = ready ? 'pointer' : 'default';
+-      el.style.opacity = offset < 0 ? '0.45' : '1';
+-      tidyRow(el);
+-      ensurePill(el, 'Day ' + (i + 1));
+-    });
+-
+-    renameHeading();
+-    styleDayChips();
++    var host = D.querySelector('.buy-robux-content');
++    if (!host) return;
++    var old = D.getElementById('ryzon-daily');
++    if (old && old.parentElement === host) return;
++    css(); if (old) old.remove();
++    host.insertBefore(build(), host.firstElementChild);
+   }
++  function rebuild() { var old = D.getElementById('ryzon-daily'); if (old) old.remove(); mount(); }
+ 
+-  function postWithToken(url) {
+-    return fetch(url, { method: 'POST', credentials: 'same-origin' }).then(function (r) {
+-      if (r.status !== 403) return r;
+-      var token = r.headers.get('x-csrf-token');
+-      if (!token) return r;
+-      return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': token } });
++  function post(url) {
++    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).then(function (r) {
++      var t = r.headers.get('x-csrf-token');
++      if (r.status !== 403 || !t) return r;
++      return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-csrf-token': t }, body: '{}' });
+     });
+   }
+-
+-  function claim(el) {
+-    el.textContent = 'Claiming\u2026';
+-    postWithToken('/v1/economy/daily/claim')
+-      .then(function (r) { return r.json(); })
+-      .then(function () { return loadStatus(); })
+-      .then(paint)
+-      .catch(function () {});
++  function claim(b) {
++    b.disabled = true; b.textContent = 'Claiming…';
++    post('/v1/economy/daily/claim').then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
++      .then(function () { return load(); }).then(rebuild)
++      .then(function () { try { window.dispatchEvent(new Event('focus')); } catch (e) {} })
++      .catch(function () { rebuild(); });
+   }
+-
+-  function watchClicks() {
+-    D.addEventListener('click', function (ev) {
+-      var el = ev.target.closest ? ev.target.closest('[data-ryzon-day]') : null;
+-      if (!el) return;
+-      ev.preventDefault();
+-      ev.stopPropagation();
+-      var index = parseInt(el.getAttribute('data-ryzon-day'), 10);
+-      if (status && index === status.day - 1 && status.canClaim) claim(el);
+-    }, true);
++  function load() {
++    return fetch('/v1/economy/status', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; })
++      .then(function (s) { if (s) status = s; });
+   }
+-
+-  function loadStatus() {
+-    return fetch('/v1/economy/status', { credentials: 'same-origin' })
+-      .then(function (r) { return r.ok ? r.json() : null; })
+-      .then(function (s) {
+-        if (s) status = { rewards: s.rewards, day: s.day, canClaim: !s.claimed };
+-        return status;
+-      })
+-      .catch(function () { return status; });
+-  }
+-
+   function boot() {
+-    loadStatus().then(paint);
+-
+-    watchClicks();
+-
+-    var ticks = 0;
+-    var timer = setInterval(function () {
+-      paint();
+-      if (++ticks > 40) clearInterval(timer);
+-    }, 400);
+-
+-    new MutationObserver(function () { paint(); })
+-      .observe(D.body, { childList: true, subtree: true });
++    load().then(function () {
++      mount();
++      new MutationObserver(function () { if (!D.getElementById('ryzon-daily')) mount(); }).observe(D.body, { childList: true, subtree: true });
++    });
+   }
+-
+-  if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot);
+-  else boot();
++  if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
+ })();
+diff --git a/server/src/Rbx.Api/Site/brand/economy.js b/server/src/Rbx.Api/Site/brand/economy.js
+index 30eb26e..75c94ec 100644
+--- a/server/src/Rbx.Api/Site/brand/economy.js
++++ b/server/src/Rbx.Api/Site/brand/economy.js
+@@ -86,11 +86,23 @@
+       const tile = event.target.closest('[data-testid^="subscription-tile-"]');
+       if (!tile || !event.target.closest('button,a')) return;
+       event.preventDefault(); event.stopPropagation();
+-      if (tile.textContent.includes('Booster Plus') && !state?.booster) { dialog('Booster Plus', 'Boost the Ryzon Discord server, then use /refresh to verify your boost.'); return; }
++      if (tile.textContent.includes('Boost Plus') && !state?.booster) { dialog('Boost Plus', 'Boost the Ryzon Discord server, then use /refresh to verify your boost.'); return; }
+       if (!isPlus) { location.assign('/plus'); return; }
+       claimPlus().catch(error => dialog('Plus membership', error.message));
+     }, true);
+     load();
++    // The Boost Plus mark (glyph font, behind Features:BoostIcon): put in front of the plan's name on its tile
++    fetch('/brand/flags.json').then(r => r.json()).catch(() => ({})).then(flags => {
++      if (!flags.boostIcon) return;
++      const mark = () => document.querySelectorAll('[data-testid^="subscription-tile-"]').forEach(tile => {
++        if (tile.querySelector('.rz-boost')) return;
++        const title = [...tile.querySelectorAll('*')].find(n => !n.children.length && n.textContent.trim() === 'Boost Plus');
++        if (!title) return;
++        const icon = document.createElement('i'); icon.className = 'rz-boost'; icon.setAttribute('aria-hidden', 'true'); icon.style.marginRight = '6px'; icon.style.fontSize = '1.15em';
++        title.insertBefore(icon, title.firstChild);
++      });
++      mark(); new MutationObserver(mark).observe(document.body, { childList: true, subtree: true });
++    });
+   }, 100);
+   setTimeout(() => clearInterval(ready), 60000);
+ })();
+diff --git a/server/src/Rbx.Api/Site/brand/ryzon-glyphs.ttf b/server/src/Rbx.Api/Site/brand/ryzon-glyphs.ttf
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae82d83fd656625bf065c3b659f8520c473c09df
+GIT binary patch
+literal 2792
+zcmZ`*O>9(E6u$SKd*6M3onhJ;hGL;@ro&VPn*L0m31~5xV8X&!kdR0MBW-C+|3XVb
+zStuG8E;O2;?%k>jOpF-+7U<IG!UZhUG)f|FG%;ZZt>3xt&2(t$oO$ovbMCq4JLkLS
+z&0Hac5TUp#Nc25-VrXPwt^Pm=ISA{y^Ye`*5wD$u{x0;f3v;V8AAWP_I`kie@UP5H
+zH>QSXzpP>I6I|o7FnGVyO^om08kn75xlDI467o&l{JF*R4PDevLjRui`NriXQJ^8{
+zKJ>nY#{Bfp|ImFT^eptbrN!lyzn}W$IP}k;j|t8dSJxBoy>K>v_@0ny^grugDa;7>
+z9NGAlKBpO|B%C!}LuWQtVB&11=nWSM!`4SS3(*15;cU&7EeAn#7c3Z|H%<RP+R-*O
+zfsYVtVohc_oDpxeP4loX%PciBHsLDb&J`Dd*@vfwKwpy^8ys(Aqc6=GQ<!94J49Oj
+zQE^aAiYwwHaZCIwUzWeASdFT4>O0ymL^U7R>a}`;Z+$|ICgt+zR_RYhw@NRS%4PoA
+zAxf$x40%<_Rv@+nsUT>r0;#*D38E*p0?gY<>a!IjF<TR917V;|sTC3=UdpQqL+7b7
+z<kb`8<x*+h+x#mQWj1R<+D&=LWix!mav2kfi^zoOf;3~aKl`^yn;8NK-#5i>PX=#?
+z+mhBsB=s$xO_$~~srLFQ`Rz%&@sQ!&t=AG;%A4)T#}-Z4n#-!mZ=O;@TzCha7V1i_
+z@y0vpRjmx&%BH=I&{{J?ej*E&&02<3YH8gafN{ZFdy=N|(9UGr)rM2D*rKMmC_v+O
+zZpj2XqA7{`LhjbmNPP)+@)Y5tCk<(<DHWqweCw<At8Bs8V+~el0ZEUvKB8W;k4h!)
+z=ujC?DbFZNT9UGuwNfIQhovV~7L>y{aeClo(H_F|))(3{U^IsxY;i_9QvPU8jgZs?
+zNJ&NVT}?;r33*c!z$0B&K0%PQuR4g72_w&Vafd>sp>I^obMR^A#ac`yrO2~6O}+&&
+zHuGaIjuug#y6ye9yD4_-Qv|+uY332DY>({3tj~%E$yV+KXQVn}FS44svJTsMQ70K4
+zS<pw?$e+{#@%D_6!s3(x#{!c8st@q&AnH+jdZZ^Qu~FvLEQGz4KI{mYdS8(ZQMd8}
+z-$<S@#NeKfLX8(%QtO_zQI5up%Dcol`H0L;B&7S0f{ZnWR%<+VIZ7RM1KM)SfF^C|
+zESCoz%oVdR9Ha;bEQ2R#0GoZxeH=xgK5!^`f?h@msNZ__1G(EE9(q$NYt#-@p+nuH
+zpAQ_nz{o%yw2ux^=mCA?Re3c+H(oO)475^88xt5jgV>}ha6NN<{TAAh>EX1@ZFFij
+zM)cMMdACjG<a<i)SL1a0j}chVXj*sqJTgbuq7$!IkXy!ntiTu7-=Wc8C@-6dRe)yW
+zhD1A1RFp+!;+#YEy*Shp#sdM)$%3CS*WDd571p<1%z4oa>kvMG@j=+0f-HngCtrJ;
+zty{p$O4`E<$M#N*K87!Lj*BknVo;I`AXMvNaN<&N^*zp15004*eGr@c%3g3_#(C3I
+zQj{`>+-6KYgT4vlfY2}&Q2=GQ6SW6+4Xi;7WO-bp4j}JPW>n`Q8`)5o`5j~b-hO0+
+zJ$X@v{3hYoz>5mz5wnjQ(Uj4ERu81_n1i=bs1E~zu%kMM4k#F)fMo>Clj%f!8<pG(
+zfyu`VUMwcqM|$$K4#5`n??Qq=iYWF&@EPXOWaT(8u%zv0_*^uy@fUrHQ<BE%LUb9b
+zRjU&;T25;CH&1Fcx~IPWYWIUv^5fxLu`sf)TCG%i0`J-!&3yadX?0`#Mo*W`y%YGk
+zs<&_bvO9qw*0?*b@EI+FiO((qSQZ*iGCF`|r|8VaO60`g<m#2hg=2H8OS8+9(-$ty
+zH7?@ZvWk<-qF4~e#2m&;Vpc4}IxQ}UORzM=#n!pb0c>-_=?Op5WL{dt3DPXDG-hW0
+E1Cg&70{{R3
+
+literal 0
+HcmV?d00001
+
+diff --git a/server/src/Rbx.Api/Site/brand/ryzon-glyphs.woff2 b/server/src/Rbx.Api/Site/brand/ryzon-glyphs.woff2
+new file mode 100644
+index 0000000000000000000000000000000000000000..f882b9e551bf182e96dba4c3819663201e150a14
+GIT binary patch
+literal 1248
+zcmV<61Rwi%Pew8T0RR9100iIw3IG5A01D^;00fr+0RR9100000000000000000000
+z00006U;s1<kbI3`0X7080|*NU00bZfYzH(Ol?VXD|H@_l{?F5jH3rFPNdaz|Xj)4o
+zg--?wpkch0X-N}cxGxY~LuVj9raa$%vmT`5CsZS)5lte5Mo4h)4wtzk)g~5~7t%r#
+z^|~Jy@<Li@=Fk0TsEzqid#M2`v~^$iRSEb}yg)fBBhYh*v0_c4FX>Bx8|T&&osgcH
+zNYo_+nII^nC?c3sMwc+kfT;aa%*_#?^d(}900n}QTC0f=*UW81fz@8HlDIu==x9Cv
+zj`eNzt;4Hx&WvhMMD?jwU-%+mZ}D_6$OoR6cUlqTq34B(Hti-g;4k-sVe&|$M9NMq
+zMOwBmeBX`;#bhAJ!(f1w?Gw4F$X#%&mv>Ie9_S+&^!lkw^^r`wQVq5bs||=?aF|rK
+zYp|8V^YVevBV~rNBMr;NJ0dCSx2M>H>*l=ESZX9M*(>r^Y9!U<naU>NQz9_2G!RmG
+z+dl&0b;Dl22h(@^iePxTXClj&UhfAXy%4kN3Qf8<fU>~>F9#wJRbg%-<%_BtB)siS
+z*X;sSFy>px%)}kw_IQs>zkHJjBX`=Fr3!7dVR#b3xXR2n61s_Hc@Q)Q_ydExr*5p9
+z9v(cuxjsK{aK0Ud7yAQ4hhC*OBaUI#uQym#*XKHVsn)i>z;t(Ajl%5(7~I7P$J~}#
+z89y-S>xLzV6Ls40c*wncSx1?fyWe@>{)s2Z{pO`yWWT|QblH^&kA&qB3%KQJAB-hf
+zSO$H@((>}&U5)M}UXB$w5|3~n`LI8ZMQ{p8>f@dlStA1JfQ<Nx4<F$P>AWSmL9~eX
+z=f(Yl-?$oOmqEaReu(sGh~oImiJqP_4{Bp;YXSxu+c+BK3>h*`knwx^QcmoRGM0xb
+zUE2um`ZnK@@DY?a=4{1i1RU+^C>MR{XXbV)$<)>>LaFUkE1iMYEny3O!xPrJCvfD5
+zWpjd3e_RG*X%%*+^F~rzccI8d9CyjV5zb(cNz5R*T0cX`5gi)3Zsj4l(JIJ<M={D0
+zNdCuwizMQ0TtpGtGBR|Hy7~j<OigL5f^kB2Wd?%?*TwRka8KVL3M+M6&Dp2#JHb61
+zj#?Yx_Ij72qwmhA7#@BlaiHz=4H-)pedXCIXc!sh+{>kw=?EuseT|D)zL838IsaeV
+zoANks<1aWYB>WqWa&~{OEl37X<Pb(i7yrp6gyqo<bR^;;G$J|SM(0O$k(9!I14qj^
+zF;}GMceb%6z|!X!Tt4s5oUN<O1;!1_Q<-vvB7cskbH@4%Tj9cx6k|6<l^lcOV|3yS
+zX?p@C{CSR%DGc7iu}xc$@#AZx=XVs|IyjbY4zU$Q9_J$ZZl~(rv12EWo_ul3!L9Q;
+z4t`RQg`2|XuGaM@9_fFnHhr8RD(bDUaP^*Bs+azEmcWlhL_f?s#_gR8bD!ZL#)t^S
+zn&fMXG&Cc4gv10Ow#Y1<Kr2;#g(nB!8Jll|BPfsiB_@jjMwFG4AfIaJSf(m!=(+Q*
+zndz%0@0=Z9_ZNr%1?r(Y=`Na~X}XFg=}wxZaau<`G)hI<K$CPEttBQn1Vn-ba<|XS
+KtXrS^fd>Fh^hVnN
+
+literal 0
+HcmV?d00001
+
+diff --git a/server/src/Rbx.Api/Site/platform-config-2026.json b/server/src/Rbx.Api/Site/platform-config-2026.json
+index 9be1eca..43286f6 100644
+--- a/server/src/Rbx.Api/Site/platform-config-2026.json
++++ b/server/src/Rbx.Api/Site/platform-config-2026.json
+@@ -2,7 +2,8 @@
+   "/guac-v2/v1/bundles/account-settings-ui": {
+     "displayChangeUsername": true,
+     "displayEmailAddress": true,
+-    "displayPasswordRow": true
++    "displayPasswordRow": true,
++    "displayNotificationStream": true
+   },
+   "/guac-v2/v1/bundles/user-heartbeats": {
+     "intervalTimeMs": 30000,
+diff --git a/server/tests/Rbx.Api.Tests/CommerceTests.cs b/server/tests/Rbx.Api.Tests/CommerceTests.cs
+index 0acc680..914d1c9 100644
+--- a/server/tests/Rbx.Api.Tests/CommerceTests.cs
++++ b/server/tests/Rbx.Api.Tests/CommerceTests.cs
+@@ -298,19 +298,25 @@ public class NotificationTests(TestApp app) : CommerceBase(app)
+         Assert.Equal(1, count.GetProperty("unreadNotifications").GetInt32());
+         var recent = await Client.Json(await b.Get("/v2/stream-notifications/get-recent"));
+         var n = recent[0];
+-        Assert.Equal("FriendRequestReceived", n.GetProperty("notificationSourceType").GetString());
+-        Assert.Equal("NoteA", n.GetProperty("metadataCollection")[0].GetProperty("SenderUserName").GetString());
++        // the 2026 stream draws friend requests from Sendr content (thumbnail + text + Accept/Ignore), as Roblox sends them
++        Assert.Equal("Sendr", n.GetProperty("notificationSourceType").GetString());
++        var content = n.GetProperty("content");
++        Assert.Equal("FriendRequestReceived", content.GetProperty("notificationType").GetString());
++        var card = content.GetProperty("states").GetProperty("default").GetProperty("visualItems");
++        Assert.Contains("NoteA", card.GetProperty("textBody")[0].GetProperty("label").GetProperty("text").GetString());
++        Assert.Equal("userThumbnail", card.GetProperty("thumbnail")[0].GetProperty("idType").GetString());
++        Assert.Equal(2, card.GetProperty("button").GetArrayLength());
+ 
+         await b.Post($"/v1/users/{aid}/accept-friend-request");
+         var aNotes = await Client.Json(await a.Get("/v2/stream-notifications/get-recent"));
+-        Assert.Equal("FriendRequestAccepted", aNotes[0].GetProperty("notificationSourceType").GetString());
++        Assert.Equal("FriendRequestAccepted", aNotes[0].GetProperty("content").GetProperty("notificationType").GetString());
+ 
+-        var nid = n.GetProperty("id").GetInt64();
++        var nid = long.Parse(n.GetProperty("id").GetString()!);
+         Assert.Equal(HttpStatusCode.NotFound, (await a.Post($"/v2/stream-notifications/{nid}/read")).StatusCode); // not A's notification
+         Assert.Equal(HttpStatusCode.OK, (await b.Post($"/v2/stream-notifications/{nid}/read")).StatusCode);
+         Assert.Equal(0, (await Client.Json(await b.Get("/v2/stream-notifications/unread-count"))).GetProperty("unreadNotifications").GetInt32());
+         Assert.Equal(HttpStatusCode.Unauthorized, (await App.NewClient().Get("/_h/notifications/v2/stream-notifications/unread-count")).StatusCode);
+-        Assert.Equal(1, (await Client.Json(await b.Get("/v2/stream-notifications/get-recent?maxRows=1"))).GetArrayLength());
++        Assert.Equal(0, (await Client.Json(await b.Get("/v2/stream-notifications/get-recent?maxRows=1"))).GetArrayLength()); // the accepted request is answered: its card is gone
+     }
+ 
+     [Fact]
+@@ -426,3 +432,21 @@ public class PremiumTests(TestApp app) : CommerceBase(app)
+         Assert.Equal(HttpStatusCode.Forbidden, (await c.Post($"/v1/users/{oid}/subscriptions/cancel-renewal")).StatusCode);
+     }
+ }
++
++[Collection("db")]
++public class NotificationActionTests(TestApp app) : CommerceBase(app)
++{
++    [Fact]
++    public async Task Accept_on_a_friend_request_card_befriends_and_returns_the_result_state()
++    {
++        var a = App.NewClient(); var b = App.NewClient();
++        var aid = await a.SignUp("ActA"); var bid = await b.SignUp("ActB");
++        await a.Post($"/v1/users/{bid}/request-friendship");
++        var id = (await Client.Json(await b.Get("/_h/notifications/v2/stream-notifications/get-recent")))[0].GetProperty("id").GetString();
++        var done = await Client.Json(await b.Post($"/_h/notifications/v2/stream-notifications/action/{id}/Accept"));
++        Assert.Equal("accepted", done.GetProperty("content").GetProperty("currentState").GetString());
++        Assert.Equal(1, (await Client.Json(await b.Get($"/v1/users/{bid}/friends/count"))).GetProperty("count").GetInt32());
++        // answered: the request card is gone, and only the other side's "accepted" card exists
++        Assert.Equal(0, (await Client.Json(await b.Get("/_h/notifications/v2/stream-notifications/get-recent"))).GetArrayLength());
++    }
++}
+diff --git a/tools/build_glyph_font.py b/tools/build_glyph_font.py
+new file mode 100644
+index 0000000..92d66bb
+--- /dev/null
++++ b/tools/build_glyph_font.py
+@@ -0,0 +1,111 @@
++#!/usr/bin/env python3
++"""Builds server/src/Rbx.Api/Site/brand/ryzon-glyphs.{ttf,woff2}: single-colour icon glyphs for the Boost Plus mark and the staff badge.
++
++  E000  boost   - traced from assets/brand-src/boost-plus-icon.png (the white gem-and-wings on the tile)
++  E001  staff   - the staff badge (the tilted square the profile header shows for site staff)
++
++Run:  python tools/build_glyph_font.py
++Needs: fonttools, brotli, opencv-python-headless, numpy, pillow
++"""
++import os, re, sys
++import cv2, numpy as np
++from PIL import Image
++from fontTools.fontBuilder import FontBuilder
++from fontTools.pens.ttGlyphPen import TTGlyphPen
++from fontTools.pens.transformPen import TransformPen
++from fontTools.svgLib.path import parse_path
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++SRC = os.path.join(ROOT, "assets", "brand-src", "boost-plus-icon.png")
++OUT = os.path.join(ROOT, "server", "src", "Rbx.Api", "Site", "brand")
++UPM = 1000
++
++def trace_white(path):
++    """White shapes of the icon as polygons (y up, normalised to the shape's bounding box, UPM units)."""
++    rgba = np.array(Image.open(path).convert("RGBA")).astype(np.int32)
++    # the icon is a pink tile with the white mark on it; the margin around the tile is transparent
++    white = ((rgba[..., 0] > 225) & (rgba[..., 1] > 225) & (rgba[..., 2] > 225) & (rgba[..., 3] > 200)).astype(np.uint8) * 255
++    scale = 4  # smooth edges before tracing
++    big = cv2.resize(white, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
++    big = cv2.GaussianBlur(big, (0, 0), 2.2); big = (big > 127).astype(np.uint8) * 255
++    cnts, hier = cv2.findContours(big, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
++    polys = []
++    for i, c in enumerate(cnts):
++        if cv2.contourArea(c) < 40 * scale * scale: continue
++        a = cv2.approxPolyDP(c, 0.9, True)[:, 0, :].astype(float)
++        polys.append((a, hier[0][i][3] != -1))  # (points, is_hole)
++    allp = np.concatenate([p for p, _ in polys]); x0, y0 = allp.min(0); x1, y1 = allp.max(0)
++    s = 900 / max(x1 - x0, y1 - y0)
++    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
++    out = []
++    for p, hole in polys:
++        q = np.stack([(p[:, 0] - cx) * s + UPM / 2, -(p[:, 1] - cy) * s + 400], 1)  # y up; sits on the baseline-ish centre
++        out.append((q, hole))
++    return out
++
++def poly_glyph(polys):
++    pen = TTGlyphPen(None)
++    for q, hole in polys:
++        pts = [tuple(map(float, p)) for p in q]
++        # TrueType: outer contours clockwise, holes counter-clockwise (y up)
++        area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
++        if (area > 0) != hole: pts.reverse()
++        pen.moveTo(pts[0]); [pen.lineTo(p) for p in pts[1:]]; pen.closePath()
++    return pen.glyph()
++
++def svg_glyph(d, box=256, fill=900):
++    """SVG path (even-odd) as a TrueType glyph (non-zero, y up): nested contours become holes by reversing their direction."""
++    from fontTools.pens.recordingPen import RecordingPen
++    rec = RecordingPen()
++    k = fill / box
++    # the css stores the path already y-up (it is painted through a flipping <g>), the same orientation a font uses
++    parse_path(d, TransformPen(rec, (k, 0, 0, k, (UPM - box * k) / 2, (UPM - box * k) / 2 - 80)))
++    contours, cur = [], []
++    for op, args in rec.value:
++        if op == "moveTo": cur = [args[0]]
++        elif op == "lineTo": cur.append(args[0])
++        elif op == "closePath": contours.append(cur); cur = []
++        else: raise SystemExit("staff path has curves; flatten it first: " + op)
++    def inside(pt, poly):
++        x, y = pt; c = False
++        for i in range(len(poly)):
++            (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % len(poly)]
++            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1: c = not c
++        return c
++    pen = TTGlyphPen(None)
++    for i, c in enumerate(contours):
++        depth = sum(inside(c[0], o) for j, o in enumerate(contours) if j != i)
++        area = sum(c[n][0] * c[(n + 1) % len(c)][1] - c[(n + 1) % len(c)][0] * c[n][1] for n in range(len(c)))
++        if (area > 0) != (depth % 2 == 1): c = c[::-1]   # outer: clockwise (area < 0), hole: counter-clockwise
++        pen.moveTo(c[0]); [pen.lineTo(p) for p in c[1:]]; pen.closePath()
++    return pen.glyph()
++
++def staff_path():
++    css = open(os.path.join(OUT, "brand.css"), encoding="utf8").read()
++    m = re.search(r"\.icon-filled-tilt[^{]*\{--svg:url\(\"data:image/svg\+xml,(.*?)\"\)", css, re.S)
++    import urllib.parse
++    svg = urllib.parse.unquote(m.group(1))
++    return re.search(r" d='([^']+)'", svg).group(1)
++
++def main():
++    fb = FontBuilder(UPM, isTTF=True)
++    names = [".notdef", "boost", "staff"]
++    fb.setupGlyphOrder(names)
++    fb.setupCharacterMap({0xE000: "boost", 0xE001: "staff"})
++    notdef = TTGlyphPen(None).glyph()
++    # the staff path is in svg-flipped coordinates (it was exported with its own y flip): flip back so it reads upright
++    glyphs = {".notdef": notdef, "boost": poly_glyph(trace_white(SRC)), "staff": svg_glyph(staff_path())}
++    fb.setupGlyf(glyphs)
++    fb.setupHorizontalMetrics({n: (UPM, 0) for n in names})
++    fb.setupHorizontalHeader(ascent=860, descent=-140)
++    fb.setupNameTable({"familyName": "RyzonGlyphs", "styleName": "Regular"})
++    fb.setupOS2(sTypoAscender=860, sTypoDescender=-140, usWinAscent=860, usWinDescent=140)
++    fb.setupPost()
++    os.makedirs(OUT, exist_ok=True)
++    fb.save(os.path.join(OUT, "ryzon-glyphs.ttf"))
++    from fontTools.ttLib import TTFont
++    f = TTFont(os.path.join(OUT, "ryzon-glyphs.ttf")); f.flavor = "woff2"; f.save(os.path.join(OUT, "ryzon-glyphs.woff2"))
++    print("wrote ryzon-glyphs.ttf / .woff2")
++
++if __name__ == "__main__":
++    main()
+-- 
+2.43.0
+
